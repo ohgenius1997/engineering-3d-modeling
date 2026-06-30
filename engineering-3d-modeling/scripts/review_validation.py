@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import math
 from pathlib import Path
+import re
 from typing import Any
 
 
@@ -17,6 +18,172 @@ SCHEMA_FILES = {
     "annotations": "annotations.schema.json",
     "parameter_patch": "parameter_patch.schema.json",
 }
+
+CLARITY_FIELDS = ["target", "operation", "reference", "direction", "dimensions", "scope", "preserve", "validation"]
+OPERATION_RE = re.compile(r"\b(add|remove|move|resize|cut|fillet|chamfer|align|offset|avoid|preserve|keep|change|adjust|increase|decrease|widen|narrow|raise|lower)\b", re.IGNORECASE)
+EN_DIRECTION_TERMS = {
+    "x",
+    "y",
+    "z",
+    "normal",
+    "radial",
+    "axial",
+    "inward",
+    "outward",
+    "inner",
+    "outer",
+    "front",
+    "rear",
+    "back",
+    "left",
+    "right",
+    "top",
+    "bottom",
+    "upper",
+    "lower",
+    "up",
+    "down",
+    "toward",
+    "away",
+    "inlet",
+    "outlet",
+    "clockwise",
+    "counterclockwise",
+}
+DIRECTION_RE = re.compile(r"\b(" + "|".join(sorted(EN_DIRECTION_TERMS, key=len, reverse=True)) + r")\b", re.IGNORECASE)
+DIMENSION_RE = re.compile(r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)\s*(?:mm|cm|m|in|inch|deg|degree|degrees)?", re.IGNORECASE)
+SCOPE_RE = re.compile(r"\b(selected|this|that|all|each|every|part|whole|global|same|both)\b", re.IGNORECASE)
+PRESERVE_RE = re.compile(r"\b(preserve|keep|do not|don't|without changing|leave|maintain)\b", re.IGNORECASE)
+VALIDATION_RE = re.compile(r"\b(validate|check|fit|clearance|collision|align|measure|verify|test)\b", re.IGNORECASE)
+REFERENCE_RE = re.compile(r"\b(edge|face|axis|ref|reference|from|to|against|with|hole|slot|mount|component|part)\b", re.IGNORECASE)
+HIGH_RISK_TERMS = {
+    "axis",
+    "axial",
+    "back",
+    "battery",
+    "bearing",
+    "bottom",
+    "boss",
+    "chamfer",
+    "clearance",
+    "collision",
+    "connector",
+    "coordinate",
+    "counterclockwise",
+    "clockwise",
+    "cutout",
+    "direction",
+    "fillet",
+    "fit",
+    "front",
+    "gap",
+    "gear",
+    "hole",
+    "impeller",
+    "interference",
+    "inlet",
+    "inner",
+    "left",
+    "mount",
+    "opening",
+    "origin",
+    "outlet",
+    "outer",
+    "pcb",
+    "placement",
+    "port",
+    "rear",
+    "rib",
+    "right",
+    "screw",
+    "slot",
+    "standoff",
+    "thread",
+    "top",
+    "wall",
+    "wallthickness",
+}
+HIGH_RISK_PREFIXES = ("align", "manufactur")
+HIGH_RISK_CN_TERMS = [
+    "前壳",
+    "后壳",
+    "正面",
+    "背面",
+    "右侧",
+    "左侧",
+    "上方",
+    "下方",
+    "入风",
+    "出风",
+    "进风",
+    "排风",
+    "前",
+    "后",
+    "左",
+    "右",
+    "上",
+    "下",
+    "顶",
+    "底",
+    "内",
+    "外",
+    "孔",
+    "螺纹",
+    "螺丝",
+    "螺钉",
+    "螺栓",
+    "电池",
+    "间隙",
+    "缝隙",
+    "配合",
+    "卡扣",
+    "槽",
+    "开孔",
+    "切口",
+    "安装",
+    "固定",
+    "对齐",
+    "轴",
+    "坐标",
+    "方向",
+    "碰撞",
+    "干涉",
+    "装配",
+    "连接器",
+    "电机",
+    "轴承",
+    "齿轮",
+    "风扇",
+    "叶轮",
+    "壁厚",
+    "筋",
+    "倒角",
+    "圆角",
+]
+CN_DIRECTION_TERMS = [
+    "前壳",
+    "后壳",
+    "正面",
+    "背面",
+    "右侧",
+    "左侧",
+    "上方",
+    "下方",
+    "入风",
+    "出风",
+    "进风",
+    "排风",
+    "前",
+    "后",
+    "左",
+    "右",
+    "上",
+    "下",
+    "顶",
+    "底",
+    "内",
+    "外",
+]
 
 
 def load_json(path: Path) -> Any:
@@ -143,6 +310,119 @@ def validate_annotations_schema(data: Any) -> list[str]:
 
 def validate_parameter_patch_schema(data: Any) -> list[str]:
     return validate_json_schema(data, load_schema("parameter_patch"))
+
+
+def identifier_tokens(value: str) -> list[str]:
+    normalized = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", value)
+    normalized = re.sub(r"[^0-9A-Za-z]+", " ", normalized)
+    return [item.lower() for item in normalized.split() if item]
+
+
+def high_risk_terms(value: str) -> list[str]:
+    terms = set()
+    for token in identifier_tokens(value):
+        compact = token.replace("_", "")
+        if token in HIGH_RISK_TERMS or compact in HIGH_RISK_TERMS:
+            terms.add(token)
+        elif any(token.startswith(prefix) for prefix in HIGH_RISK_PREFIXES):
+            terms.add(token)
+    for term in HIGH_RISK_CN_TERMS:
+        if term in value:
+            terms.add(term)
+    return sorted(terms)
+
+
+def direction_terms(value: str) -> list[str]:
+    terms = set()
+    for token in identifier_tokens(value):
+        if token in EN_DIRECTION_TERMS:
+            terms.add(token)
+    for term in CN_DIRECTION_TERMS:
+        if term in value:
+            terms.add(term)
+    return sorted(terms)
+
+
+def is_direction_sensitive_text(value: str) -> bool:
+    return bool(direction_terms(value))
+
+
+def is_high_risk_text(value: str) -> bool:
+    return bool(high_risk_terms(value))
+
+
+def annotation_text(annotation: dict[str, Any]) -> str:
+    value = annotation.get("text")
+    return value if isinstance(value, str) else ""
+
+
+def annotation_missing_clarity(annotation: dict[str, Any]) -> list[str]:
+    text = annotation_text(annotation)
+    target = annotation.get("target")
+    missing = []
+    if not isinstance(target, dict):
+        missing.append("target")
+    if not OPERATION_RE.search(text):
+        missing.append("operation")
+    if not (isinstance(target, dict) and target.get("ref")) and not REFERENCE_RE.search(text):
+        missing.append("reference")
+    if not (isinstance(target, dict) and target.get("normal")) and not direction_terms(text):
+        missing.append("direction")
+    if not DIMENSION_RE.search(text):
+        missing.append("dimensions")
+    if not SCOPE_RE.search(text):
+        missing.append("scope")
+    if not PRESERVE_RE.search(text):
+        missing.append("preserve")
+    if not VALIDATION_RE.search(text):
+        missing.append("validation")
+    return missing
+
+
+def audit_annotation_clarity(annotations_doc: dict[str, Any]) -> dict[str, Any]:
+    report: dict[str, Any] = {
+        "schema": "engineering-3d-modeling.annotation_clarity_audit.v1",
+        "status": "pass",
+        "items": [],
+        "warnings": [],
+        "errors": [],
+    }
+    annotations = annotations_doc.get("annotations")
+    if not isinstance(annotations, list):
+        report["status"] = "fail"
+        report["errors"].append("review/annotations.json annotations must be a list")
+        return report
+    for index, annotation in enumerate(annotations):
+        if not isinstance(annotation, dict):
+            continue
+        if annotation.get("status") and annotation.get("status") != "open":
+            continue
+        missing = annotation_missing_clarity(annotation)
+        text = annotation_text(annotation)
+        risk_terms = high_risk_terms(text)
+        direction_sensitive_terms = direction_terms(text)
+        high_risk = bool(risk_terms)
+        item = {
+            "id": annotation.get("id", index),
+            "status": "fail" if high_risk and missing else ("warn" if missing else "pass"),
+            "high_risk": high_risk,
+            "risk_terms": risk_terms,
+            "direction_sensitive": bool(direction_sensitive_terms),
+            "direction_terms": direction_sensitive_terms,
+            "missing": missing,
+        }
+        report["items"].append(item)
+        if item["status"] == "fail":
+            report["errors"].append(
+                f"annotation {item['id']} is high-risk and unclear: missing {', '.join(missing)}"
+            )
+        elif item["status"] == "warn":
+            report["warnings"].append(f"annotation {item['id']} has low-risk clarity gaps: {', '.join(missing)}")
+    if report["errors"]:
+        report["status"] = "fail"
+    elif report["warnings"]:
+        report["status"] = "warn"
+    return report
 
 
 def load_yaml():

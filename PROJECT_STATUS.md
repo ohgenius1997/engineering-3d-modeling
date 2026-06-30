@@ -1,27 +1,33 @@
 # Project Status
 
-## 2026-06-26
+## Memory Metadata
+- owner: current-state-index
+- read_when: continuing long-running work, before handoff, when AGENTS.md says current state is needed
+- update_when: phase, latest conclusion, next step, blocker, risk, or active branch changes
+- max_lines: 90
+- stale_if: next step is completed, blocker changes, or branch/workstream changes
 
-- Synced the product-level CAD workflow refactor from `dev-full` into public `main`.
-- Daily modeling now centers on continuous preview revisions: adjust, preview, and adjust again.
-- Added preview rollback tooling so "go back one version" restores `checkpoints/preview_previous/`, while `previous/` remains a coarse whole-attempt rollback point.
-- Added direct STEP export with freshness tracking through `scripts/export_step.py` and `outputs/step/manifest.json` `state: "exported"` / `stale` fields.
-- Added optional strict handoff zip generation through `scripts/create_handoff_package.py`.
-- Kept legacy `accepted_current` / `release_handoff` promotion as compatibility behavior, not the recommended daily workflow.
+## Maintenance Rules
+- Keep this file short and current-state only.
+- Do not store chronological history, debug attempts, or ordinary failures here.
+- Put durable rationale in `docs/DECISIONS.md`.
+- Put episodic process memory in agentmemory; use `docs/LOG.md` only as a sparse fallback if present.
 
-## 2026-06-25
+## Current Snapshot
+- Project: Engineering 3D Modeling Skill
+- Kind: Codex skill
+- Domain: engineering 3D model generation
+- Profile: standard
+- Dynamic memory: agentmemory
+- Current phase: Coordinate System Agreement Gate integrated on `main`
+- Current branch: main
+- Latest conclusion: Coordinate System Agreement Gate is implemented, reviewed, and content-merged from `dev-full` into public `main`. Direction-sensitive assemblies, shell/cutout/airflow/access cases, annotations, and parameter patches now route to `clarify_coordinate_system` or fail regeneration when coordinate aliases are missing or ambiguous.
+- Next step: use the merged coordinate gate in real projects; tune heuristic false positives based on observed cases. Do not push or edit local installed skill copies without explicit user request.
+- Blockers: no functional blocker.
+- Active risks: coordinate detection is intentionally heuristic rather than a full constraint solver; source-anchor/feature-registry automation remains deferred; `summarize_model_project.py` still owns route planning and may merit extraction only if external intent-aware routing is added later. Full unittest discovery binds a local review server and may need unsandboxed execution in restricted environments.
 
-- Updated `engineering-3d-modeling` review HTML template to remove the CAD edges / Mesh / Off display-mode toolbar and always render clean CAD-style edges.
-- Kept preview mesh data as the face-rendering, annotation-picking, and adapter-preview source.
-- Added review render cache responsibilities for normalized faces, face world/original points, face normals, edge adjacency, and CAD edge candidates so camera movement does not rebuild the complete edge index each frame.
-- Updated annotation picking behavior to use hover targets and precise snapped points:
-  - explicit refs first,
-  - vertices second,
-  - visible CAD edge candidates third,
-  - face interiors last.
-- Face picks now use screen-space barycentric coordinates to interpolate a 3D snapped point instead of storing a face centroid.
-- Edge picks now interpolate along visible CAD edge candidates and do not expose all triangle edges as preferred user targets.
-- Updated review HTML reference documentation and added static template assertions for cached CAD edges and precise pick helper coverage.
-- Follow-up: strengthened default CAD edge visibility by drawing feature transitions when either side has a different `feature_id`, always drawing view-dependent silhouette edges, and slightly increasing CAD edge stroke opacity/width. The CAD edge toolbar remains intentionally removed; CAD-style edges are the default rendering.
-- Follow-up: restored large preview mesh protection in the skill template. Meshes above the edge-cache face limit skip full CAD edge adjacency construction and use a lightweight direct preview-edge fallback for display only; fallback triangle edges are not used as annotation edge targets.
-- Follow-up: upgraded large mesh protection from a global cutoff to part/feature-group budgeting. Small groups still build clean CAD edge candidates, while oversized imported/reference groups use a low-opacity, screen-thinned preview-edge fallback that is excluded from edge picking.
+## Handoff
+- Last completed: implemented caller-centered P2 routing/projection/gate-plan support, then tightened high-risk recognition, ready-state semantics, and next-action documentation.
+- In progress: no active implementation.
+- Validation done: `python3 engineering-3d-modeling/scripts/check_environment.py --json` passed; `python3 engineering-3d-modeling/scripts/quick_validate.py engineering-3d-modeling` passed; sandboxed `python3 -m unittest discover -s engineering-3d-modeling/tests` failed only on `127.0.0.1` bind permission; the same unittest command passed unsandboxed with 75 tests and 1 skipped; `git diff --check` passed.
+- Known risks: `experiments/` remains unrelated and should not be touched by this workstream; installed skill copies are not synced and should stay that way unless explicitly requested.

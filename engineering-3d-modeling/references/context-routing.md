@@ -16,23 +16,49 @@ Do not default to full reads of long history, `previous/`, handoff packages, or 
 
 When multiple tags apply, merge their minimum reads. Prefer structured truth and generated evidence over narrative Markdown.
 
+## Current Context Control Plane
+
+For existing projects, `validation/current_context.json` is the low-token caller control plane. A future agent should first inspect:
+
+- `routing.next_action`: the project-state default operation, such as `inspect`, `clarify_coordinate_system`, `apply_parameter_patch`, `clarify_review_annotation`, `consume_annotation`, `update_review_preview`, `fix_validation`, or `fix_coverage`. It does not override the user's current explicit intent; merge user intent with current context before acting.
+- `routing.context_cost`: expected context size, from `tiny` through `large`.
+- `routing.minimum_reads`: the smallest file set needed before acting.
+- `routing.escalation_reasons`: risk or state reasons that made the route larger.
+- `trust`: compact freshness/trust state for authoring truth, review preview, parameters, STEP, and handoff.
+- `ready_states`: whether the project is in draft-review, exported, or handoff-ready shape.
+- `review_state` and `parameter_state`: projections over review artifacts and parameter truth; they are not new truth sources.
+- `gate_plan`: required, optional, and intentionally skipped validation gates for the next action.
+
+A tiny `inspect` route should usually read only `validation/current_context.json`. A safe pending slider patch may add only `review/parameter_patch.json`, `parameters.yaml`, and `review/manifest.json`. Geometry, coverage, validation, assembly, or unclear high-risk review work must expand to spec/source and the relevant validation evidence.
+
+Do not treat missing STEP in a draft-review project as a default export route. `step_export` appears as a skipped or optional gate unless the user has asked for STEP or delivery. Pending annotations or parameter patches block export and handoff.
+
+`ready_states.draft_review_ready` means both authoring artifacts and the review preview are ready. If only spec/parameters/source/manifest exist, `authoring_ready` may be true while `review_preview_ready` and `draft_review_ready` remain false.
+
 ## Composable Task Tags
 
 ### `new_model_project`
 
 - Minimum reads: user request, relevant input files, `references/inputs.md`, `references/model-project.md`.
 - Optional reads: `references/assemblies-and-layout.md`, `references/formulas.md`, `references/review-html.md`.
-- Writes: new model-project scaffold from `scripts/init_model_project.py`; then `spec/current.yaml`, `parameters.yaml`, `source/model.py`, `review/manifest.json`, validation artifacts.
-- Forbidden writes: no hand-written replacement `review/index.html`; no `outputs/handoff/` package unless explicitly requested.
-- Validation expectations: run environment check before CAD generation; validate project structure and review JSON before presenting the project.
+- Writes: new model-project scaffold from `scripts/init_model_project.py`; then `spec/current.yaml`, `parameters.yaml`, `source/model.py`, `review/manifest.json`, review/preview artifacts, and validation artifacts.
+- Forbidden writes: no hand-written replacement `review/index.html`; no direct STEP export, fresh STEP manifest, or `outputs/handoff/` package unless explicitly requested or the user has confirmed the preview.
+- Validation expectations: run environment check before CAD generation; build source and preview/review artifacts; validate project structure and review JSON before presenting the draft review project. A new project may have no STEP and no STEP manifest.
 
 ### `continue_existing_project`
 
 - Minimum reads: project `AGENTS.md`, `validation/current_context.json` if present, otherwise `scripts/summarize_model_project.py` output.
-- Optional reads: `brief.md` for human orientation, `spec/current.yaml`, `parameters.yaml`, `validation/report.json`, `review/manifest.json`.
+- Optional reads: `brief.md` for human orientation, then only the files named by `routing.minimum_reads` or the matching task tag.
 - Writes: `validation/current_context.json` after stable state changes.
 - Forbidden writes: do not rewrite `brief.md` with history or open questions; do not migrate old project structure unless requested.
 - Validation expectations: confirm pending review state, STEP freshness, latest validation status, and recommended next reads before editing.
+
+### `coordinate_system_gate`
+
+- Minimum reads: user request, `spec/current.yaml`, `validation/current_context.json` if present, and fixed-component metadata or `validation/layout_report.json` when relevant.
+- Writes: `spec/current.yaml` coordinate system, direction aliases, component frames, imported-component coordinate handling, and refreshed `validation/current_context.json`.
+- Forbidden writes: no geometry/source changes while coordinate assumptions would affect placement, splits, cutouts, airflow/access directions, imported-component transforms, assembly fit, or direction-sensitive review edits and remain ambiguous.
+- Validation expectations: coordinate section exists; units, origin, axes, positive directions, human direction aliases, source status, and imported-component transforms are recorded; assemblies and direction-sensitive edits route to `clarify_coordinate_system` until the agreement is usable.
 
 ### `consume_review_feedback`
 
@@ -74,13 +100,21 @@ When multiple tags apply, merge their minimum reads. Prefer structured truth and
 - Forbidden writes: do not encode critical alignment only as prose; do not move fixed components without preserving recorded constraints.
 - Validation expectations: check transformed bboxes, clearances, collisions, access openings, and rule satisfaction.
 
+### `spec_coverage_audit`
+
+- Minimum reads: `spec/current.yaml`, `parameters.yaml`, `source/model.py`.
+- Optional reads: `validation/feature_registry.json`, `validation/layout_report.json`, `validation/spec_coverage.json`.
+- Writes: `validation/spec_coverage.json`, `validation/current_context.json` when summarizing.
+- Forbidden writes: no spec/source/parameter edits during audit; do not waive missing implementation by editing the audit report.
+- Validation expectations: every declared feature, placement, constraint, and validation target should be traceable to source, feature registry, or generated validation evidence; every `validation.affects_geometry: true` parameter should be consumed by source or carry an explicit `validation.unused_reason`.
+
 ### `step_export`
 
 - Minimum reads: `spec/current.yaml`, `parameters.yaml`, `source/model.py`, `review/annotations.json`, `review/parameter_patch.json`, `outputs/step/manifest.json` if present.
 - Optional reads: `validation/report.json`, `review/manifest.json`, `review/cache/current_mesh.json`.
-- Writes: STEP files under `outputs/step/`, `outputs/step/manifest.json`, `validation/report.json`, `validation/current_context.json`.
+- Writes: STEP files under `outputs/step/`, `outputs/step/manifest.json`, `review/manifest.json` current STEP pointer, `validation/report.json`, `validation/current_context.json`.
 - Forbidden writes: no export while review annotations or parameter patches are pending; no handoff zip.
-- Validation expectations: use `scripts/export_step.py`; fresh direct STEP has `state: "exported"` and `stale: false`.
+- Validation expectations: run only after preview confirmation or explicit user request; use `scripts/export_step.py`; fresh direct STEP has `state: "exported"` and `stale: false`.
 
 ### `handoff_package`
 
@@ -122,6 +156,7 @@ When multiple tags apply, merge their minimum reads. Prefer structured truth and
 - `source/model.py`: executable build123d construction and deterministic output generation from specs and parameters.
 - `validation/current_context.json`: compact first-read digest for continuing the project, usually generated by `scripts/summarize_model_project.py`.
 - `validation/feature_registry.json`: optional feature index mapping feature ids to parts, source anchors, parameters, review refs, bbox/points, validation targets, adapter involvement, and warnings. It is an index, not a second CAD implementation.
+- `validation/spec_coverage.json`: generated spec-to-source coverage audit. It records missing feature/placement/constraint/validation-target mappings and geometry-impacting parameters not consumed by source.
 - `validation/layout_report.json`: generated layout facts such as placements, transformed bboxes, clearances, alignments, generated feature bboxes, and computed dimensions.
 - `validation/report.json`: validation status, checks, errors, warnings, freshness evidence, and current snapshot hashes.
 - `review/index.html`: bundled review UI template.
@@ -129,7 +164,7 @@ When multiple tags apply, merge their minimum reads. Prefer structured truth and
 - `review/annotations.json`: user-authored review requests only.
 - `review/parameter_patch.json`: saved review slider changes waiting for backend regeneration.
 - `review/cache/*`: derived preview mesh and optional adapter assets; never CAD truth.
-- `outputs/step/*`: CAD exchange output plus `outputs/step/manifest.json` freshness state.
+- `outputs/step/*`: CAD exchange output plus `outputs/step/manifest.json` freshness state after explicit STEP export. New draft-review projects may have no STEP files and no manifest.
 - `outputs/handoff/*`: optional whitelisted release package artifacts.
 - `checkpoints/preview_previous/`: previous visible preview revision for default one-step rollback.
 - `previous/`: coarse whole-attempt compatibility snapshot.
@@ -141,6 +176,15 @@ When multiple tags apply, merge their minimum reads. Prefer structured truth and
 ```text
 Purpose:
 Units and coordinate system:
+Coordinate System:
+Units:
+Origin:
+X axis:
+Y axis:
+Z axis:
+Direction aliases:
+Imported component coordinate handling:
+User-confirmed or assumed:
 Fixed components and sources:
 Generated parts:
 Interfaces, openings, contact faces, mounting features:
