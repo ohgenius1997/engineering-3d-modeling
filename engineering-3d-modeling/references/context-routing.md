@@ -20,7 +20,7 @@ When multiple tags apply, merge their minimum reads. Prefer structured truth and
 
 For existing projects, `validation/current_context.json` is the low-token caller control plane. A future agent should first inspect:
 
-- `routing.next_action`: the project-state default operation, such as `inspect`, `apply_parameter_patch`, `clarify_review_annotation`, `consume_annotation`, `update_review_preview`, `fix_validation`, or `fix_coverage`. It does not override the user's current explicit intent; merge user intent with current context before acting.
+- `routing.next_action`: the project-state default operation, such as `inspect`, `clarify_coordinate_system`, `apply_parameter_patch`, `clarify_review_annotation`, `consume_annotation`, `update_review_preview`, `fix_validation`, or `fix_coverage`. It does not override the user's current explicit intent; merge user intent with current context before acting.
 - `routing.context_cost`: expected context size, from `tiny` through `large`.
 - `routing.minimum_reads`: the smallest file set needed before acting.
 - `routing.escalation_reasons`: risk or state reasons that made the route larger.
@@ -52,6 +52,13 @@ Do not treat missing STEP in a draft-review project as a default export route. `
 - Writes: `validation/current_context.json` after stable state changes.
 - Forbidden writes: do not rewrite `brief.md` with history or open questions; do not migrate old project structure unless requested.
 - Validation expectations: confirm pending review state, STEP freshness, latest validation status, and recommended next reads before editing.
+
+### `coordinate_system_gate`
+
+- Minimum reads: user request, `spec/current.yaml`, `validation/current_context.json` if present, and fixed-component metadata or `validation/layout_report.json` when relevant.
+- Writes: `spec/current.yaml` coordinate system, direction aliases, component frames, imported-component coordinate handling, and refreshed `validation/current_context.json`.
+- Forbidden writes: no geometry/source changes while coordinate assumptions would affect placement, splits, cutouts, airflow/access directions, imported-component transforms, assembly fit, or direction-sensitive review edits and remain ambiguous.
+- Validation expectations: coordinate section exists; units, origin, axes, positive directions, human direction aliases, source status, and imported-component transforms are recorded; assemblies and direction-sensitive edits route to `clarify_coordinate_system` until the agreement is usable.
 
 ### `consume_review_feedback`
 
@@ -169,6 +176,15 @@ Do not treat missing STEP in a draft-review project as a default export route. `
 ```text
 Purpose:
 Units and coordinate system:
+Coordinate System:
+Units:
+Origin:
+X axis:
+Y axis:
+Z axis:
+Direction aliases:
+Imported component coordinate handling:
+User-confirmed or assumed:
 Fixed components and sources:
 Generated parts:
 Interfaces, openings, contact faces, mounting features:

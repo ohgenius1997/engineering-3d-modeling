@@ -20,6 +20,7 @@ V1 validation should distinguish:
 - export-level checks for fresh direct STEP output.
 - strict handoff package checks that compare authoring truth, review artifacts, STEP outputs, validation reports, and package manifests.
 - current-context summaries that let future sessions resume from `validation/current_context.json` instead of full history reads.
+- coordinate-system validation that exposes confirmed, assumed, missing, or ambiguous direction agreements before direction-sensitive modeling.
 - optional feature registry checks for complex models, treating `validation/feature_registry.json` as an index rather than a second CAD implementation.
 - spec-to-source coverage checks that prevent declared features, placements, constraints, validation targets, or geometry parameters from silently staying unimplemented.
 - source interface checks that prove scripts can import `source/model.py` and call `load_parameters(path)` plus `build_model(params)` without relying on direct CLI STEP export.
@@ -141,6 +142,8 @@ Use warning findings as handoff blockers when they mean the agent cannot prove c
 
 Before consuming annotations, run the review annotation clarity audit. High-risk annotations involving holes, clearances, assembly fit, axes, collision/interference, mounting, cutouts, batteries, PCBs, or manufacturing must be clear about target, operation, reference, direction, dimensions, scope, preserve rules, and validation. If a low-risk annotation is missing fields, record the assumption in `validation/current_context.json` or `spec/current.yaml` before modeling.
 
+Missing coordinate sections are warnings for simple symmetric parts when no direction-sensitive edit is pending, but blockers for assemblies, shell/lid splits, fixed-component layouts, cutouts, airflow/access directions, imported-component transforms, or annotations that use direction aliases. Direction terms such as front, back, left, right, top, bottom, inlet, outlet, 前, 后, 左, 右, 上, 下, 前壳, 后壳, 进风, 出风, 右侧, and 左侧 must map through `spec/current.yaml` aliases before geometry edits proceed.
+
 `scripts/regenerate_from_review.py` must snapshot core review-regeneration files in memory before mutating them. On failure it restores `parameters.yaml`, `review/manifest.json`, `validation/report.json`, `validation/current_context.json`, `review/parameter_patch.json`, and `review/annotations.json`, and reports `transaction.status: "restored"`. It clears consumed review state only after successful validation.
 
 `review/cache/current_mesh.json` may record `provenance` hashes for source, parameters, spec, review manifest, and adapter files. Source, parameter, or adapter drift means the preview is stale. Spec/manifest metadata drift may be reported separately because lifecycle or STEP-pointer changes do not necessarily change preview geometry.
@@ -241,6 +244,7 @@ It should also expose the caller control plane:
 - `ready_states` for `draft_review_ready`, `export_ready`, and `handoff_ready`;
 - `parameter_state` and `review_state` as generated projections, not editable truth;
 - `gate_plan` with required, optional, and skipped gates for the next action;
+- `coordinate_state` with coordinate status, missing fields, ambiguous direction terms, and aliases used for routing;
 - `blockers`, `assumptions`, and optional `input_precision`.
 
 The summary should preserve the cost shape of the workflow. Tiny inspect routes should not require spec/source reads. Safe pending parameter patches should stay small. Unclear high-risk annotations, geometry feature changes, assembly alignment, validation failures, and coverage gaps should escalate to the necessary authoring truth and validation evidence.

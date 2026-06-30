@@ -21,7 +21,36 @@ SCHEMA_FILES = {
 
 CLARITY_FIELDS = ["target", "operation", "reference", "direction", "dimensions", "scope", "preserve", "validation"]
 OPERATION_RE = re.compile(r"\b(add|remove|move|resize|cut|fillet|chamfer|align|offset|avoid|preserve|keep|change|adjust|increase|decrease|widen|narrow|raise|lower)\b", re.IGNORECASE)
-DIRECTION_RE = re.compile(r"\b(x|y|z|normal|radial|axial|inward|outward|left|right|up|down|toward|away|clockwise|counterclockwise)\b", re.IGNORECASE)
+EN_DIRECTION_TERMS = {
+    "x",
+    "y",
+    "z",
+    "normal",
+    "radial",
+    "axial",
+    "inward",
+    "outward",
+    "inner",
+    "outer",
+    "front",
+    "rear",
+    "back",
+    "left",
+    "right",
+    "top",
+    "bottom",
+    "upper",
+    "lower",
+    "up",
+    "down",
+    "toward",
+    "away",
+    "inlet",
+    "outlet",
+    "clockwise",
+    "counterclockwise",
+}
+DIRECTION_RE = re.compile(r"\b(" + "|".join(sorted(EN_DIRECTION_TERMS, key=len, reverse=True)) + r")\b", re.IGNORECASE)
 DIMENSION_RE = re.compile(r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)\s*(?:mm|cm|m|in|inch|deg|degree|degrees)?", re.IGNORECASE)
 SCOPE_RE = re.compile(r"\b(selected|this|that|all|each|every|part|whole|global|same|both)\b", re.IGNORECASE)
 PRESERVE_RE = re.compile(r"\b(preserve|keep|do not|don't|without changing|leave|maintain)\b", re.IGNORECASE)
@@ -29,39 +58,75 @@ VALIDATION_RE = re.compile(r"\b(validate|check|fit|clearance|collision|align|mea
 REFERENCE_RE = re.compile(r"\b(edge|face|axis|ref|reference|from|to|against|with|hole|slot|mount|component|part)\b", re.IGNORECASE)
 HIGH_RISK_TERMS = {
     "axis",
+    "axial",
+    "back",
     "battery",
     "bearing",
+    "bottom",
     "boss",
     "chamfer",
     "clearance",
     "collision",
     "connector",
     "coordinate",
+    "counterclockwise",
+    "clockwise",
     "cutout",
     "direction",
     "fillet",
     "fit",
+    "front",
     "gap",
     "gear",
     "hole",
     "impeller",
     "interference",
+    "inlet",
+    "inner",
+    "left",
     "mount",
     "opening",
     "origin",
+    "outlet",
+    "outer",
     "pcb",
     "placement",
     "port",
+    "rear",
     "rib",
+    "right",
     "screw",
     "slot",
     "standoff",
     "thread",
+    "top",
     "wall",
     "wallthickness",
 }
 HIGH_RISK_PREFIXES = ("align", "manufactur")
 HIGH_RISK_CN_TERMS = [
+    "前壳",
+    "后壳",
+    "正面",
+    "背面",
+    "右侧",
+    "左侧",
+    "上方",
+    "下方",
+    "入风",
+    "出风",
+    "进风",
+    "排风",
+    "前",
+    "后",
+    "左",
+    "右",
+    "上",
+    "下",
+    "顶",
+    "底",
+    "内",
+    "外",
     "孔",
     "螺纹",
     "螺丝",
@@ -94,6 +159,30 @@ HIGH_RISK_CN_TERMS = [
     "筋",
     "倒角",
     "圆角",
+]
+CN_DIRECTION_TERMS = [
+    "前壳",
+    "后壳",
+    "正面",
+    "背面",
+    "右侧",
+    "左侧",
+    "上方",
+    "下方",
+    "入风",
+    "出风",
+    "进风",
+    "排风",
+    "前",
+    "后",
+    "左",
+    "右",
+    "上",
+    "下",
+    "顶",
+    "底",
+    "内",
+    "外",
 ]
 
 
@@ -243,6 +332,21 @@ def high_risk_terms(value: str) -> list[str]:
     return sorted(terms)
 
 
+def direction_terms(value: str) -> list[str]:
+    terms = set()
+    for token in identifier_tokens(value):
+        if token in EN_DIRECTION_TERMS:
+            terms.add(token)
+    for term in CN_DIRECTION_TERMS:
+        if term in value:
+            terms.add(term)
+    return sorted(terms)
+
+
+def is_direction_sensitive_text(value: str) -> bool:
+    return bool(direction_terms(value))
+
+
 def is_high_risk_text(value: str) -> bool:
     return bool(high_risk_terms(value))
 
@@ -262,7 +366,7 @@ def annotation_missing_clarity(annotation: dict[str, Any]) -> list[str]:
         missing.append("operation")
     if not (isinstance(target, dict) and target.get("ref")) and not REFERENCE_RE.search(text):
         missing.append("reference")
-    if not (isinstance(target, dict) and target.get("normal")) and not DIRECTION_RE.search(text):
+    if not (isinstance(target, dict) and target.get("normal")) and not direction_terms(text):
         missing.append("direction")
     if not DIMENSION_RE.search(text):
         missing.append("dimensions")
@@ -296,12 +400,15 @@ def audit_annotation_clarity(annotations_doc: dict[str, Any]) -> dict[str, Any]:
         missing = annotation_missing_clarity(annotation)
         text = annotation_text(annotation)
         risk_terms = high_risk_terms(text)
+        direction_sensitive_terms = direction_terms(text)
         high_risk = bool(risk_terms)
         item = {
             "id": annotation.get("id", index),
             "status": "fail" if high_risk and missing else ("warn" if missing else "pass"),
             "high_risk": high_risk,
             "risk_terms": risk_terms,
+            "direction_sensitive": bool(direction_sensitive_terms),
+            "direction_terms": direction_sensitive_terms,
             "missing": missing,
         }
         report["items"].append(item)

@@ -38,11 +38,15 @@ The layout spec records where components go and why. It should include:
 
 - coordinate system and origin,
 - selected layout direction,
+- component local frames and their project transforms,
+- long, thickness, airflow, access, and interface directions for fixed components,
 - hard constraints such as containment, connector access, and screw alignment,
 - soft goals such as compactness or ergonomics,
 - component placements,
 - clearance rules,
 - open assumptions.
+
+For shell, lid, cover, or front/rear half layouts, record the split plane, positive/negative ownership, which half owns side walls, and how openings inherit direction aliases. Do not move fixed components or cut generated parts from words such as front, right, inlet, outlet, 上方, 右侧, 前壳, or 出风 until those aliases map to the project coordinate system.
 
 When the user gives high design freedom, propose one to three options and ask them to select one active direction. Only the selected direction should enter the active model project.
 

@@ -51,7 +51,7 @@ A model project is the durable working area for one selected part or assembly di
 
 Authoring truth is `spec/current.yaml`, `parameters.yaml`, source or formula modules, and validation evidence, with `brief.md` as a short human summary. STEP is generated from that truth for CAD exchange/delivery only when explicitly exported. Review artifacts are derived feedback and preview data until an agent converts them into spec, parameter, or source changes.
 
-`parameter_state` and `review_state` in `validation/current_context.json` are generated projections over existing artifacts. They help callers decide what to read next, but they must not be edited as the source of CAD truth. Fix the underlying artifact, then refresh current context.
+`coordinate_state`, `parameter_state`, and `review_state` in `validation/current_context.json` are generated projections over existing artifacts. They help callers decide what to read next, but they must not be edited as the source of CAD truth. Fix the underlying artifact, then refresh current context.
 
 `review/cache/current_mesh.json` may include `provenance` hashes for `spec/current.yaml`, `parameters.yaml`, `source/model.py`, `review/manifest.json`, and optional preview adapter files. Source, parameter, or adapter hash drift means the preview is stale. Lifecycle or STEP-pointer metadata drift may be reported separately and should not by itself prove geometry mismatch.
 
@@ -154,7 +154,7 @@ Use one `spec/current.yaml` for simple models. Split into same-project sub-specs
 
 Recommended root sections for new projects:
 
-- `coordinate_system`: origin and axes in geometry terms.
+- `coordinate_system`: units, origin, axes, positive/negative directions, human direction aliases, source status, component frames, and imported-component coordinate handling.
 - `placements`: fixed-component and generated-part placement rules.
 - `features`: feature-level engineering intent, not every CAD operation.
 - `constraints`: formal constraints for critical relationships plus optional narrative notes.

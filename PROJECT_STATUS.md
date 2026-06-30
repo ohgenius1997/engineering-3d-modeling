@@ -19,15 +19,15 @@
 - Domain: engineering 3D model generation
 - Profile: standard
 - Dynamic memory: agentmemory
-- Current phase: P2 caller-centered current-context control plane plus risk/ready-state guardrails implemented on `dev-full`
-- Current branch: dev-full
-- Latest conclusion: `validation/current_context.json` now acts as the existing-project caller control plane with `routing.next_action`, context cost, minimum reads, trust, ready states, `parameter_state`, `review_state`, gate plan, blockers, assumptions, and risk escalation. Small safe parameter patches avoid spec/source reads; Chinese/snake_case high-risk annotations or parameter patches escalate to clarification or larger context; `draft_review_ready` now requires both authoring readiness and current review preview; draft-review projects no longer recommend STEP export just because STEP is missing.
-- Next step: decide which public-safe changes should be synced to `main` or installed skill copies; do not merge, push, or edit `/Users/bytedance/.codex/skills` or `/Users/bytedance/.agents/skills` without explicit user request.
+- Current phase: Coordinate System Agreement Gate reviewed for main integration
+- Current branch: dev-full; merge target: main
+- Latest conclusion: Coordinate System Agreement Gate is implemented and reviewed in scaffold, current-context projection, routing, regeneration preflight, review clarity/risk detection, references, and tests. Direction-sensitive assemblies, shell/cutout/airflow/access cases, annotations, and parameter patches now route to `clarify_coordinate_system` or fail regeneration when coordinate aliases are missing or ambiguous.
+- Next step: use the merged coordinate gate in real projects; tune heuristic false positives based on observed cases. Do not push or edit `/Users/bytedance/.codex/skills` or `/Users/bytedance/.agents/skills` without explicit user request.
 - Blockers: no functional blocker.
-- Active risks: source-anchor/feature-registry automation was intentionally deferred; `summarize_model_project.py` now owns the first route-planning implementation and may merit extraction only if external intent-aware routing is added later. Full unittest discovery binds a local review server and may need unsandboxed execution in restricted environments. High-risk term coverage is heuristic and should be expanded from real review data over time.
+- Active risks: coordinate detection is intentionally heuristic rather than a full constraint solver; source-anchor/feature-registry automation remains deferred; `summarize_model_project.py` still owns route planning and may merit extraction only if external intent-aware routing is added later. Full unittest discovery binds a local review server and may need unsandboxed execution in restricted environments.
 
 ## Handoff
 - Last completed: implemented caller-centered P2 routing/projection/gate-plan support, then tightened high-risk recognition, ready-state semantics, and next-action documentation.
-- In progress: no active implementation.
-- Validation done: `python3 engineering-3d-modeling/scripts/check_environment.py --json`, `python3 engineering-3d-modeling/scripts/quick_validate.py engineering-3d-modeling`, `python3 -m unittest discover -s engineering-3d-modeling/tests` (70 tests passed after unsandboxed rerun for local socket bind), and `git diff --check`.
-- Known risks: `experiments/` remains unrelated and should not be touched by this workstream; installed skill copies are not synced.
+- In progress: implementation complete and reviewed; local main merge requested.
+- Validation done: `python3 engineering-3d-modeling/scripts/check_environment.py --json` passed; `python3 engineering-3d-modeling/scripts/quick_validate.py engineering-3d-modeling` passed; sandboxed `python3 -m unittest discover -s engineering-3d-modeling/tests` failed only on `127.0.0.1` bind permission; the same unittest command passed unsandboxed with 75 tests and 1 skipped; `git diff --check` passed.
+- Known risks: `experiments/` remains unrelated and should not be touched by this workstream; installed skill copies are not synced and should stay that way unless explicitly requested.

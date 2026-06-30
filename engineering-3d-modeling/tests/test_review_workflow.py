@@ -238,6 +238,7 @@ class ReviewWorkflowTests(unittest.TestCase):
         for tag in [
             "new_model_project",
             "continue_existing_project",
+            "coordinate_system_gate",
             "consume_review_feedback",
             "update_review_preview",
             "parameter_preview_or_adapter",
@@ -418,6 +419,9 @@ class ReviewWorkflowTests(unittest.TestCase):
     def test_scaffold_current_context_exposes_draft_review_without_step_export(self) -> None:
         context = json.loads((self.project / "validation" / "current_context.json").read_text(encoding="utf-8"))
 
+        self.assertEqual(context["coordinate_state"]["status"], "assumed")
+        self.assertTrue(context["coordinate_state"]["usable"])
+        self.assertEqual(context["coordinate_state"]["direction_aliases"]["right"], "+X")
         self.assertEqual(context["routing"]["next_action"], "update_review_preview")
         self.assertEqual(context["routing"]["context_cost"], "medium")
         self.assertTrue(context["ready_states"]["authoring_ready"])
@@ -430,7 +434,140 @@ class ReviewWorkflowTests(unittest.TestCase):
     def test_review_validation_high_risk_terms_cover_identifiers_and_chinese(self) -> None:
         self.assertIn("hole", review_validation.high_risk_terms("hole_diameter"))
         self.assertIn("pcb", review_validation.high_risk_terms("pcb_mount_gap"))
+        self.assertIn("right", review_validation.high_risk_terms("right_side_cutout"))
+        self.assertIn("front", review_validation.direction_terms("frontShell"))
+        self.assertIn("右侧", review_validation.high_risk_terms("打开右侧进风口"))
+        self.assertIn("进风", review_validation.direction_terms("打开右侧进风口"))
         self.assertIn("孔", review_validation.high_risk_terms("给这个孔加 M3 螺纹"))
+
+    def test_assembly_missing_coordinate_routes_to_coordinate_clarification(self) -> None:
+        assembly = self.tmp / "demo-assembly"
+        init_model_project.scaffold(assembly, "Demo Assembly", "assembly", False, False)
+
+        context = summarize_model_project.summarize(assembly)
+
+        self.assertEqual(context["coordinate_state"]["status"], "missing")
+        self.assertTrue(context["coordinate_state"]["requires_clarification"])
+        self.assertEqual(context["routing"]["next_action"], "clarify_coordinate_system")
+        self.assertIn("coordinate_system_gate", context["routing"]["recommended_tags"])
+        self.assertIn("coordinate_system_agreement", context["gate_plan"]["required"])
+        self.assertIn("geometry_source_edit", context["routing"]["forbidden_actions"])
+        self.assertIn("spec/current.yaml", context["routing"]["minimum_reads"])
+
+    def test_direction_annotation_missing_alias_routes_to_coordinate_clarification(self) -> None:
+        yaml = load_yaml()
+        spec_path = self.project / "spec" / "current.yaml"
+        spec = yaml.safe_load(spec_path.read_text(encoding="utf-8"))
+        spec["coordinate_system"]["direction_aliases"] = {}
+        spec["coordinate_system"]["source"]["status"] = "missing"
+        spec_path.write_text(yaml.safe_dump(spec, sort_keys=False), encoding="utf-8")
+        annotations = {
+            "schema": "engineering-3d-modeling.annotations.v1",
+            "annotations": [
+                {
+                    "id": "ann-right-hole",
+                    "created_at": "2026-06-30T00:00:00Z",
+                    "text": "Move selected hole 2 mm to the right side; preserve screw boss and validate clearance.",
+                    "target": {"ref": "body:face:right", "normal": [1, 0, 0]},
+                    "status": "open",
+                }
+            ],
+        }
+        (self.project / "review" / "annotations.json").write_text(json.dumps(annotations, indent=2) + "\n", encoding="utf-8")
+
+        context = summarize_model_project.summarize(self.project)
+
+        self.assertEqual(context["routing"]["next_action"], "clarify_coordinate_system")
+        self.assertEqual(context["coordinate_state"]["status"], "ambiguous")
+        self.assertIn("right", context["coordinate_state"]["ambiguous_terms"])
+        self.assertIn("review/annotations.json", context["routing"]["minimum_reads"])
+        self.assertIn("geometry_source_edit", context["routing"]["forbidden_actions"])
+
+    def test_direction_annotation_with_alias_can_route_to_consumption(self) -> None:
+        annotations = {
+            "schema": "engineering-3d-modeling.annotations.v1",
+            "annotations": [
+                {
+                    "id": "ann-right-hole",
+                    "created_at": "2026-06-30T00:00:00Z",
+                    "text": "Move selected hole 2 mm to the right side; preserve screw boss and validate clearance.",
+                    "target": {"ref": "body:face:right", "normal": [1, 0, 0]},
+                    "status": "open",
+                }
+            ],
+        }
+        (self.project / "review" / "annotations.json").write_text(json.dumps(annotations, indent=2) + "\n", encoding="utf-8")
+
+        context = summarize_model_project.summarize(self.project)
+
+        self.assertEqual(context["coordinate_state"]["ambiguous_terms"], [])
+        self.assertFalse(context["coordinate_state"]["requires_clarification"])
+        self.assertEqual(context["review_state"]["annotation_clarity"]["status"], "clear")
+        self.assertEqual(context["routing"]["next_action"], "consume_annotation")
+
+    def test_direction_parameter_patch_missing_alias_routes_to_coordinate_clarification(self) -> None:
+        yaml = load_yaml()
+        spec_path = self.project / "spec" / "current.yaml"
+        spec = yaml.safe_load(spec_path.read_text(encoding="utf-8"))
+        spec["coordinate_system"]["direction_aliases"] = {}
+        spec["coordinate_system"]["source"]["status"] = "missing"
+        spec_path.write_text(yaml.safe_dump(spec, sort_keys=False), encoding="utf-8")
+
+        params_path = self.project / "parameters.yaml"
+        params = yaml.safe_load(params_path.read_text(encoding="utf-8"))
+        params["parameters"]["right_side_cutout_offset"] = {
+            "value": 4.0,
+            "unit": "mm",
+            "validation": {"affects_geometry": True},
+        }
+        params_path.write_text(yaml.safe_dump(params, sort_keys=False), encoding="utf-8")
+        self.write_patch(self.patch_doc("right_side_cutout_offset", 5.0))
+
+        context = summarize_model_project.summarize(self.project)
+
+        self.assertEqual(context["routing"]["next_action"], "clarify_coordinate_system")
+        self.assertIn("right", context["coordinate_state"]["ambiguous_terms"])
+        self.assertIn("review/parameter_patch.json", context["routing"]["minimum_reads"])
+        self.assertIn("parameters.yaml", context["routing"]["minimum_reads"])
+
+    def test_regenerate_blocks_direction_edit_when_coordinate_aliases_missing(self) -> None:
+        yaml = load_yaml()
+        spec_path = self.project / "spec" / "current.yaml"
+        spec = yaml.safe_load(spec_path.read_text(encoding="utf-8"))
+        spec["coordinate_system"]["direction_aliases"] = {}
+        spec["coordinate_system"]["source"]["status"] = "missing"
+        spec_path.write_text(yaml.safe_dump(spec, sort_keys=False), encoding="utf-8")
+        annotations = {
+            "schema": "engineering-3d-modeling.annotations.v1",
+            "annotations": [
+                {
+                    "id": "ann-right-hole",
+                    "created_at": "2026-06-30T00:00:00Z",
+                    "text": "Move selected hole 2 mm to the right side; preserve screw boss and validate clearance.",
+                    "target": {"ref": "body:face:right", "normal": [1, 0, 0]},
+                    "status": "open",
+                }
+            ],
+        }
+        (self.project / "review" / "annotations.json").write_text(json.dumps(annotations, indent=2) + "\n", encoding="utf-8")
+
+        result = regenerate_from_review.regenerate(
+            self.project,
+            python_executable=sys.executable,
+            skip_environment_check=True,
+            skip_sync_review_parameters=True,
+            skip_review_parameter_audit=True,
+            review_parameter_audit_mode="basic",
+            skip_validation=True,
+            skip_geometry_smoke=True,
+            keep_patch=True,
+            allow_pending_annotations=True,
+            clear_annotations=True,
+        )
+
+        self.assertEqual(result["status"], "fail", result)
+        self.assertEqual(result["transaction"]["status"], "restored")
+        self.assertIn("coordinate-system-agreement", [step["step"] for step in result["steps"]])
 
     def test_spec_coverage_audit_reports_missing_feature_and_unused_geometry_parameter(self) -> None:
         yaml = load_yaml()

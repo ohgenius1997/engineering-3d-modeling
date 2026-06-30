@@ -88,6 +88,7 @@ Project facts:
 
 Rules:
 - Read the installed skill's `references/context-routing.md` for task tags, minimum reads, artifact boundaries, controlled modeling intent templates, and review annotation clarity gate. Do not copy that routing table into this project.
+- Confirm or record the coordinate system before geometry when direction words, assemblies, fixed components, shell/lid splits, cutouts, airflow, access directions, or imported-component transforms can affect placement or fit.
 - Keep `brief.md` short. Do not put open questions, long requirements, parameter tables, bbox data, validation evidence, history, or agent diagnostics there.
 - Treat `review/annotations.json` and `review/parameter_patch.json` as review input, not CAD truth. Do not store agent diagnostics or consumed notes in annotations.
 - If a review annotation is unclear about target, operation, reference, direction, dimensions, scope, preserve rules, or validation, ask or record an explicit low-risk assumption before modeling.
@@ -105,6 +106,34 @@ Rules:
 
 def spec_text(name: str, slug: str, kind: str, per_part_step: bool) -> str:
     per_part = "true" if per_part_step else "false"
+    coordinate_status = "missing" if kind == "assembly" else "assumed"
+    confirmed_by = "null" if coordinate_status == "missing" else "agent_default"
+    axis_positive = {
+        "x": "define_for_project" if coordinate_status == "missing" else "right when viewed from the front",
+        "y": "define_for_project" if coordinate_status == "missing" else "front / user-facing direction",
+        "z": "define_for_project" if coordinate_status == "missing" else "up",
+    }
+    axis_negative = {
+        "x": "define_for_project" if coordinate_status == "missing" else "left when viewed from the front",
+        "y": "define_for_project" if coordinate_status == "missing" else "rear / back direction",
+        "z": "define_for_project" if coordinate_status == "missing" else "down / bottom",
+    }
+    direction_aliases = (
+        """  direction_aliases: {}
+"""
+        if coordinate_status == "missing"
+        else """  direction_aliases:
+    front: "+Y"
+    rear: "-Y"
+    back: "-Y"
+    left: "-X"
+    right: "+X"
+    top: "+Z"
+    bottom: "-Z"
+    up: "+Z"
+    down: "-Z"
+"""
+    )
     return f"""schema: engineering-3d-modeling.spec.v1
 project:
   name: {name!r}
@@ -114,19 +143,32 @@ model:
   selected_direction: current
   precision: engineering
 coordinate_system:
+  units: mm
   origin:
-    description: model origin, replace with project-specific convention
+    id: project_origin
+    description: {'define project origin before assembly/layout modeling' if coordinate_status == 'missing' else 'center of starter envelope; replace if project-specific convention matters'}
     point_mm: [0, 0, 0]
   axes:
     x:
       vector: [1, 0, 0]
-      positive_direction: define_for_project
+      positive: {axis_positive['x']}
+      negative: {axis_negative['x']}
     y:
       vector: [0, 1, 0]
-      positive_direction: define_for_project
+      positive: {axis_positive['y']}
+      negative: {axis_negative['y']}
     z:
       vector: [0, 0, 1]
-      positive_direction: define_for_project
+      positive: {axis_positive['z']}
+      negative: {axis_negative['z']}
+{direction_aliases.rstrip()}
+  component_frames: {{}}
+  imported_components: {{}}
+  source:
+    status: {coordinate_status}
+    confirmed_by: {confirmed_by}
+    notes:
+      - Confirm before direction-sensitive shell splits, cutouts, airflow/access directions, or imported-component transforms.
 lifecycle:
   phase: draft_review
   status: in_progress
@@ -163,7 +205,74 @@ validation:
 """
 
 
+def coordinate_state(kind: str) -> dict:
+    if kind == "assembly":
+        return {
+            "status": "missing",
+            "usable": False,
+            "units": "mm",
+            "origin": None,
+            "missing": [
+                "coordinate_system.source.status",
+                "coordinate_system.origin.description",
+                "coordinate_system.direction_aliases",
+            ],
+            "ambiguous_terms": [],
+            "direction_aliases": {},
+            "component_frames": {},
+            "requires_clarification": True,
+            "required_reasons": [
+                "assembly scaffold needs confirmed or recorded coordinate agreement before layout modeling"
+            ],
+        }
+    return {
+        "status": "assumed",
+        "usable": True,
+        "units": "mm",
+        "origin": "center of starter envelope; replace if project-specific convention matters",
+        "missing": [],
+        "ambiguous_terms": [],
+        "direction_aliases": {
+            "front": "+Y",
+            "rear": "-Y",
+            "back": "-Y",
+            "left": "-X",
+            "right": "+X",
+            "top": "+Z",
+            "bottom": "-Z",
+            "up": "+Z",
+            "down": "-Z",
+        },
+        "component_frames": {},
+        "requires_clarification": False,
+        "required_reasons": [],
+    }
+
+
 def current_context(name: str, kind: str) -> dict:
+    coord_state = coordinate_state(kind)
+    next_action = "clarify_coordinate_system" if coord_state["requires_clarification"] else "update_review_preview"
+    minimum_reads = (
+        ["validation/current_context.json", "spec/current.yaml"]
+        if next_action == "clarify_coordinate_system"
+        else ["validation/current_context.json", "review/manifest.json", "parameters.yaml", "source/model.py"]
+    )
+    required_gates = (
+        ["coordinate_system_agreement", "update_current_context"]
+        if next_action == "clarify_coordinate_system"
+        else [
+            "preview_checkpoint",
+            "source_build_smoke",
+            "sync_review_parameters",
+            "review_parameter_audit",
+            "update_current_context",
+        ]
+    )
+    coordinate_blockers = (
+        ["coordinate system agreement is required before assembly or direction-sensitive modeling"]
+        if coord_state["requires_clarification"]
+        else []
+    )
     return {
         "schema": "engineering-3d-modeling.current_context.v1",
         "project": {"name": name, "kind": kind, "units": "mm"},
@@ -172,9 +281,10 @@ def current_context(name: str, kind: str) -> dict:
         "source": {"entrypoint": "source/model.py"},
         "pending_review": {"annotations": 0, "parameter_patches": 0},
         "review": {"mesh": None},
-        "step": {"state": "not_exported", "stale": None, "files": [], "export_allowed": True},
+        "step": {"state": "not_exported", "stale": None, "files": [], "export_allowed": not coord_state["requires_clarification"]},
         "preview_checkpoint": {"available": False, "path": "checkpoints/preview_previous"},
         "preview": {"status": "missing"},
+        "coordinate_state": coord_state,
         "validation": {"status": "not_run", "errors": [], "warnings": []},
         "coverage": {
             "status": "not_run",
@@ -204,7 +314,7 @@ def current_context(name: str, kind: str) -> dict:
             "handoff": "not_requested",
         },
         "ready_states": {
-            "authoring_ready": True,
+            "authoring_ready": not coord_state["requires_clarification"],
             "review_preview_ready": False,
             "draft_review_ready": False,
             "export_ready": False,
@@ -212,32 +322,24 @@ def current_context(name: str, kind: str) -> dict:
         },
         "layout_facts": {},
         "routing": {
-            "next_action": "update_review_preview",
+            "next_action": next_action,
             "intent": "continue_existing_project",
             "context_cost": "medium",
-            "recommended_tags": ["new_model_project", "update_review_preview"],
-            "minimum_reads": ["validation/current_context.json", "review/manifest.json", "parameters.yaml", "source/model.py"],
-            "minimum_next_reads": ["validation/current_context.json", "review/manifest.json", "parameters.yaml", "source/model.py"],
+            "recommended_tags": ["new_model_project", "coordinate_system_gate"]
+            if next_action == "clarify_coordinate_system"
+            else ["new_model_project", "update_review_preview"],
+            "minimum_reads": minimum_reads,
+            "minimum_next_reads": minimum_reads,
             "optional_reads": [],
-            "required_gates": [
-                "preview_checkpoint",
-                "source_build_smoke",
-                "sync_review_parameters",
-                "review_parameter_audit",
-                "update_current_context",
-            ],
-            "forbidden_actions": ["handoff_package"],
-            "escalation_reasons": [],
+            "required_gates": required_gates,
+            "forbidden_actions": ["geometry_source_edit", "export_step", "handoff_package"]
+            if next_action == "clarify_coordinate_system"
+            else ["handoff_package"],
+            "escalation_reasons": coord_state["required_reasons"] if coord_state["requires_clarification"] else [],
         },
         "gate_plan": {
-            "for_next_action": "update_review_preview",
-            "required": [
-                "preview_checkpoint",
-                "source_build_smoke",
-                "sync_review_parameters",
-                "review_parameter_audit",
-                "update_current_context",
-            ],
+            "for_next_action": next_action,
+            "required": required_gates,
             "optional": ["coverage_audit", "export_step_after_preview_confirmation"],
             "skipped": [
                 {
@@ -250,11 +352,11 @@ def current_context(name: str, kind: str) -> dict:
                 },
             ],
         },
-        "blockers": [],
+        "blockers": coordinate_blockers,
         "assumptions": [],
         "input_precision": {},
-        "unresolved": {"blockers": [], "questions": []},
-        "recommended_next_reads": ["validation/current_context.json", "review/manifest.json", "parameters.yaml", "source/model.py"],
+        "unresolved": {"blockers": coordinate_blockers, "questions": []},
+        "recommended_next_reads": minimum_reads,
     }
 
 

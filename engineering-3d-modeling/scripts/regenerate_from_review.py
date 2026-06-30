@@ -292,6 +292,30 @@ def regenerate(
             }
         )
 
+    try:
+        coordinate_context = summarize_model_project.summarize(project)
+        coordinate_state = coordinate_context.get("coordinate_state", {})
+    except Exception as exc:
+        coordinate_state = {"status": "unknown", "requires_clarification": False, "error": str(exc)}
+    coordinate_step = {
+        "step": "coordinate-system-agreement",
+        "status": "pass",
+        "coordinate_status": coordinate_state.get("status") if isinstance(coordinate_state, dict) else "unknown",
+    }
+    report["steps"].append(coordinate_step)
+    if isinstance(coordinate_state, dict) and coordinate_state.get("requires_clarification"):
+        coordinate_step["status"] = "fail"
+        coordinate_step["missing"] = coordinate_state.get("missing", [])
+        coordinate_step["ambiguous_terms"] = coordinate_state.get("ambiguous_terms", [])
+        return fail_with_restore(
+            project,
+            report,
+            transaction,
+            "coordinate-system-agreement",
+            "coordinate system agreement is required before direction-sensitive regeneration",
+            coordinate_state=coordinate_state,
+        )
+
     if annotation_count and not (allow_pending_annotations or clear_annotations):
         return fail_with_restore(
             project,
