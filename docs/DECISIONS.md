@@ -45,6 +45,7 @@
 - 2026-06-30 - Separate source build smoke from explicit STEP export
 - 2026-06-30 - Add machine gates for coverage, source contracts, clarity, preview provenance, and regenerate transactions
 - 2026-06-30 - Make current context the caller control plane
+- 2026-07-01 - Make review preview stability a front-loaded guardrail
 
 ## Decision Log
 
@@ -239,3 +240,9 @@
 - Rationale: Future agents should not need to reread the full skill/reference tree just to decide whether to inspect, apply a slider patch, clarify an annotation, refresh preview, fix validation, or export only after an explicit request.
 - Alternatives considered: add a separate route-planner script immediately; deferred because `summarize_model_project.py` already owns the generated digest and has existing call sites. Generate or hand-maintain a complete feature registry now; deferred because it risks becoming a second CAD implementation before source anchors and registry ownership are proven useful. Put parameter/review state into separate artifacts; rejected for this pass because projections inside current context avoid another truth-like file.
 - Consequences: `summarize_model_project.py` owns the first implementation of route planning. `parameter_state` and `review_state` are generated projections only; edits must happen in `parameters.yaml`, review artifacts, spec/source, or validation evidence, followed by refreshing current context. Missing STEP in draft review must not create a default `step_export` route.
+
+### 2026-07-01 - Make review preview stability a front-loaded guardrail
+- Decision: Treat HTML review preview trust as a lightweight preflight gate in summaries, validation, and regeneration, with `scripts/diagnose_review_preview.py` as a read-only explanation tool rather than the only safety net.
+- Rationale: mobilefan showed that a standard template and valid manifest paths can still produce misleading previews when mesh provenance, semantic face metadata, adapter scope, or assembly rendering risk are weak. cdb showed useful project-specific practices that should become standard helpers instead of uncontrolled template drift.
+- Alternatives considered: leave preview mesh generation to each model project; rejected because it creates inconsistent review semantics. Add only a post-failure diagnostic script; rejected because current-context routing needs preview trust before the user opens the page.
+- Consequences: Missing source/parameter/adapter provenance is `unknown`, not current. Generated reviewable meshes should carry stable part/feature metadata, `world_point`, and `normal` where practical. Shared standard-library helpers should feed `summarize_model_project.py`, `validate_model_project.py`, regeneration, and a future diagnostic script without making ordinary validation run expensive backend perturbations by default.

@@ -40,6 +40,7 @@
 - build123d is the selected V1 default local CAD backend. CadQuery and Zoo/KCL remain useful comparison points or optional adapters, not the default path.
 - V1 supports simple gear transmission structures such as 1-3 stage gear trains when modeled as engineering geometry with explicit parameters and validation. Complex high-precision gear design, contact analysis, and manufacturing optimization are out of scope.
 - V1 supports simple appearance only when it is expressed through mathematical or parametric geometry. It does not target hand-sculpted or industrial-design-grade complex surfaces.
+- Review preview trust is an engineering-review property, not a browser-load property. It depends on template identity, manifest path safety, mesh topology, semantic face metadata, provenance freshness, adapter scope, and known rendering-risk limits.
 
 ## Terms
 - Structured spec: A machine-readable description of intent, parameters, constraints, units, and requested outputs.
@@ -65,6 +66,7 @@
 - Parameter patch: A schema-valid saved parameter update from a review UI for a manifest-exposed, editable parameter. It must pass type, unit, bounds, and step checks before being applied to `parameters.yaml`, then backend geometry must be regenerated and validated.
 - Root spec: The top-level `spec/current.yaml` file that identifies the active model or assembly, declares units and project-wide intent, and references any same-project sub-specs.
 - Sub-spec: A local spec file referenced by the root spec to keep a complex model-project domain reviewable, such as components, enclosure, mechanism, electronics mounting, airflow, formulas, or validation.
+- Preview trust: The confidence level that the HTML review preview matches current authoring truth closely enough for user feedback. Missing provenance should be treated as unknown, and visual artifacts should be separated from CAD interference evidence.
 
 ## User Mental Model
 - Users describe engineering intent in natural language, often incompletely.
@@ -98,6 +100,8 @@
 - Expose only declared, bounded parameters with explicit live preview bindings in HTML adjustment surfaces. Suitable examples include wall thickness, fillets, clearances, lengths, hole diameters, thread specs, chamfer widths, and shell thickness when the browser preview effect is known to match the model intent.
 - Route layout, exterior-form, structural, feature-topology, and natural-language change requests back to the coding agent's modeling workflow. The user may request a new adjustable parameter there, and the agent should decide whether it is suitable to expose.
 - GPU acceleration helps render previews, but CAD regeneration remains a backend responsibility. Treat browser-side live preview as approximate unless it is backed by regenerated geometry and validation.
+- Do not treat a successfully loaded review HTML page as proof that the preview is current. Source, parameter, and adapter provenance must be checked; missing or null geometry-driving hashes mean preview freshness is unknown.
+- For generated reviewable meshes, prefer semantic face metadata such as `part_id`, `feature_id`, `world_point`, and `normal` so annotations, adapters, and diagnostics can reason about features instead of raw triangles.
 - HTML review may use derived preview assets or caches, but these are review artifacts, not committed CAD outputs. STEP remains the accepted/handoff CAD exchange output.
 - V1 HTML review should support preview, parameter controls, snapped selector annotations with text notes, assembly part show/hide, and optional current-vs-previous comparison. Lasso/freehand markup, explosion view, natural-language input, and direct geometry editing are out of V1 scope.
 - Use one-file specs for simple models. Split specs only when complexity creates independent reviewable domains; do not turn one YAML file into a full pseudo-CAD database.
@@ -147,5 +151,6 @@
 - Incorrect or undocumented formulas can generate plausible-looking but wrong engineering geometry.
 - Layout freedom can cause the agent to make arbitrary industrial-design choices unless assumptions, options, and constraints are made inspectable before geometry generation.
 - Real-time parameter previews can create false confidence if the browser preview diverges from backend-generated CAD geometry or skips validation.
+- Transparent or overlapping assembly previews can create painter-sort color artifacts that look like color changes or interference; treat them as rendering-risk warnings until layout or CAD collision evidence confirms a physical problem.
 - Selector refs can become stale after regeneration; annotations must keep enough context to help the agent rediscover the intended feature when topology changes.
 - Cloud/MCP-native CAD routes may improve agent integration while adding dependency, auth, cost, privacy, and reproducibility risks.

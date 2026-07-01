@@ -74,7 +74,15 @@ Do not treat missing STEP in a draft-review project as a default export route. `
 - Optional reads: `review/cache/current_mesh.json`, `validation/layout_report.json`, `validation/feature_registry.json`.
 - Writes: `review/manifest.json`, `review/cache/*`, `validation/report.json`, `validation/current_context.json`; mark STEP stale when the visible preview or authoring truth changes.
 - Forbidden writes: no STEP freshness claim unless `scripts/export_step.py` reruns; no direct CAD truth in review cache.
-- Validation expectations: checkpoint the previous visible preview first, then sync and audit review parameters.
+- Validation expectations: checkpoint the previous visible preview first, then sync and audit review parameters and run the lightweight review preview stability gate.
+
+### `review_preview_stability`
+
+- Minimum reads: `review/manifest.json`, `review/cache/current_mesh.json`, `validation/current_context.json` or summary output.
+- Optional reads: `parameters.yaml`, `source/model.py`, `review/cache/preview_adapter.js`, `validation/layout_report.json`, `validation/feature_registry.json`, `references/review-preview-stability.md`.
+- Writes: validation findings and refreshed `validation/current_context.json` only, unless the active task is also fixing the preview assets.
+- Forbidden writes: no report-only silencing of stale or invalid previews; no replacement `review/index.html` unless restoring the bundled template or an explicitly recognized template path.
+- Validation expectations: classify preview trust as `current`, `warning`, `unknown`, `stale`, or `invalid`; missing source, parameter, or adapter provenance is `unknown`; generated mesh faces should carry usable semantic metadata when annotations or adapters depend on feature targeting.
 
 ### `parameter_preview_or_adapter`
 

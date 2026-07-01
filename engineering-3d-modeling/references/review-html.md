@@ -19,6 +19,8 @@ For continuation, prefer the generated `validation/current_context.json` `review
 
 Before converting annotations into CAD changes, apply the review annotation clarity gate in `references/context-routing.md` and the bundled clarity audit. If target, operation, reference, direction, dimensions, scope, preserve rules, or validation are unclear and multiple interpretations are reasonable, ask before modeling. If exactly one low-risk interpretation is used, record that assumption in `spec/current.yaml` decisions/constraints or `validation/current_context.json`.
 
+For review preview stability, follow `references/review-preview-stability.md`. The review surface should not be considered trustworthy only because the HTML file loads. The manifest, mesh cache, preview adapter, provenance hashes, semantic face metadata, and assembly rendering risk all contribute to preview trust.
+
 ## Allowed V1 Features
 
 - Preview current generated geometry using STEP-derived or source-derived preview assets.
@@ -101,6 +103,10 @@ Use an adapter only when the model-specific formula preview is kept aligned with
 For a single-part project, `parts` should be empty or contain one real part. Use mesh face `feature_id` to identify shroud walls, hubs, vanes, holes, bosses, ribs, and other subregions. Multiple `part_id` values are for assembly components or separate generated parts, not features inside one joined solid.
 
 Preview meshes should match the visible CAD intent. If the STEP/BRep body is closed, include cap faces and set `preview.mesh_closed` to `true` or omit it. Set `preview.mesh_closed` to `false` only for intentionally open reference surfaces.
+
+Review mesh faces for generated reviewable parts should carry semantic metadata whenever possible: `part_id`, `feature_id`, `world_point`, `normal`, `color`, and optional `edge`. This makes annotation picking, adapter scoping, CAD-style edge filtering, and diagnostics more stable. Imported reference meshes may be less clean, but they should be marked as reference parts so topology warnings do not get confused with generated CAD defects.
+
+Preview mesh provenance should include source, parameter, spec, manifest, and adapter hashes when applicable. Missing or null source/parameter/adapter hashes mean the preview freshness is unknown, not current.
 
 ## Selector Refs
 

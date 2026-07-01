@@ -18,6 +18,7 @@
 - Existing model/script continuation
 - Assembly/enclosure request
 - HTML parameter adjustment
+- Review preview stability gate
 - Model project iteration
 - Preview revision rollback
 - Direct STEP export
@@ -76,7 +77,16 @@
 9. Reject layout, exterior-form, structural, or feature-topology changes from the HTML editor unless they are explicitly handled by a model-specific preview adapter; even then, save only a parameter patch and route authoritative geometry through backend regeneration.
 10. Save accepted HTML parameter changes as a parameter patch only after schema, manifest exposure, editability, type, unit, bounds, and step validation; direct `parameters.yaml` edits stay in the coding-agent workflow.
 11. After backend geometry, formula, or preview-adapter changes, run review-parameter audit before accepting the regenerated review manifest. Remove or fail stale parameters whose perturbation no longer changes backend geometry or adapter/preview signature.
-12. Record the change at the model-project level after regeneration succeeds. Existing STEP manifests should become stale until `scripts/export_step.py` is rerun.
+12. Run the lightweight review preview stability gate before treating the regenerated preview as ready: template identity, manifest asset paths, mesh topology, provenance, semantic metadata, adapter scope, and assembly rendering risk.
+13. Record the change at the model-project level after regeneration succeeds. Existing STEP manifests should become stale until `scripts/export_step.py` is rerun.
+
+### Review preview stability gate
+1. Treat `review/index.html`, `review/manifest.json`, `review/cache/current_mesh.json`, optional `review/cache/preview_adapter.js`, and current-context review projections as derived review evidence, not CAD truth.
+2. Run a fast read-only gate before declaring `review_preview_ready`: standard or recognized template, safe manifest paths, valid mesh vertices/faces, coordinate-key topology, part-vs-feature grouping, generated-face metadata, source/parameter/adapter provenance, and scoped adapter behavior.
+3. Classify preview trust as `current`, `warning`, `unknown`, `stale`, or `invalid`. Missing or null source, parameter, or adapter hashes mean `unknown`, not current.
+4. Warn on assembly painter-sort/rendering risk when visible parts overlap, use transparency, contain near-coplanar faces, or include large imported reference groups. This warning does not prove CAD interference.
+5. Use `scripts/diagnose_review_preview.py` as the planned read-only explanation script for deeper reports; do not make it the only protection point.
+6. Keep expensive adapter execution or backend parameter perturbation opt-in unless strict validation, export, or handoff requires it.
 
 ### Model project iteration
 1. Start from the latest model-project spec, parameter table, generated source, previews, exports, and validation report.
@@ -86,9 +96,10 @@
 5. Convert the user's change request into explicit parameter, feature, geometry, or assembly changes.
 6. Use visual review artifacts or interactive selection outputs when natural language is ambiguous.
 7. Generate the next current revision, sync preview-bound parameters, and audit `review/manifest.json` so historical parameters are not carried forward just because they existed in the previous panel.
-8. Validate the revision as a work/review state; existing STEP may be stale and should not be used as current output until re-exported.
-9. When the user is satisfied, export STEP directly with `scripts/export_step.py`.
-10. Keep only the current preview checkpoint and optional coarse previous snapshot inside the model project by default; use outer project history for anything heavier.
+8. Run the review preview stability gate and refresh `validation/current_context.json` so `trust.review_preview`, `review_state.preview`, and `ready_states.draft_review_ready` do not report a stale or unknown preview as ready.
+9. Validate the revision as a work/review state; existing STEP may be stale and should not be used as current output until re-exported.
+10. When the user is satisfied, export STEP directly with `scripts/export_step.py`.
+11. Keep only the current preview checkpoint and optional coarse previous snapshot inside the model project by default; use outer project history for anything heavier.
 
 ### Preview revision rollback
 1. "Return to the previous version" means restore the previous visible preview revision, not the beginning of a whole modeling attempt.
