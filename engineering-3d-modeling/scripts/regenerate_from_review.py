@@ -31,6 +31,7 @@ import begin_model_iteration
 import iteration_utils
 import reset_review_state
 import review_validation
+import review_preview_diagnostics
 import summarize_model_project
 import sync_review_parameters
 import validate_model_project
@@ -444,6 +445,30 @@ def regenerate(
         )
         if audit_report["status"] == "fail":
             return fail_with_restore(project, report, transaction, "review-parameter-audit", "review parameter audit failed")
+
+    preview_report = review_preview_diagnostics.diagnose(project)
+    preview_trust = preview_report.get("trust", {}).get("preview")
+    preview_step_status = "pass" if preview_trust == "current" else ("fail" if preview_trust == "invalid" else "warn")
+    report["steps"].append(
+        {
+            "step": "review-preview-stability",
+            "status": preview_step_status,
+            "trust": preview_trust,
+            "reason": preview_report.get("trust", {}).get("reason"),
+            "warning_count": len(preview_report.get("warnings", [])),
+            "error_count": len(preview_report.get("errors", [])),
+            "result": review_preview_diagnostics.compact_summary(preview_report),
+        }
+    )
+    if preview_trust == "invalid":
+        return fail_with_restore(
+            project,
+            report,
+            transaction,
+            "review-preview-stability",
+            "regenerated review preview is invalid",
+            errors=preview_report.get("errors", []),
+        )
 
     if not skip_validation:
         validation_report = validate_model_project.validate(

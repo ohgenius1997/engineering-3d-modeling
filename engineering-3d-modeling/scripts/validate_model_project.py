@@ -27,6 +27,7 @@ import audit_spec_coverage
 import audit_review_parameters
 import audit_project_consistency
 import iteration_utils
+import review_preview_diagnostics
 
 
 REQUIRED_FILES = [
@@ -677,6 +678,39 @@ def validate_preview_mesh(project: Path, manifest: dict, errors: list[str], warn
         checks.append({"check": "preview-mesh", "status": "pass"})
 
 
+def append_review_preview_diagnostic(
+    project: Path,
+    *,
+    strict: bool,
+    errors: list[str],
+    warnings: list[str],
+    checks: list[dict[str, str]],
+) -> dict[str, Any]:
+    report = review_preview_diagnostics.diagnose(project)
+    trust = report.get("trust", {}).get("preview")
+    checks.append({"check": "review-preview-stability", "status": str(report.get("status", "unknown")), "trust": str(trust)})
+    if report.get("adapter", {}).get("status") == "declared":
+        checks.append({"check": "preview-adapter", "status": "pass"})
+    if report.get("mesh", {}).get("status") == "pass":
+        checks.append({"check": "preview-mesh", "status": "pass"})
+
+    for item in report.get("errors", []):
+        if isinstance(item, dict):
+            errors.append(f"review preview {item.get('code')}: {item.get('message')}")
+    for item in report.get("warnings", []):
+        if not isinstance(item, dict):
+            continue
+        message = f"review preview {item.get('code')}: {item.get('message')}"
+        code = str(item.get("code", ""))
+        if strict and code in {"preview_provenance_missing", "preview_provenance_unknown"}:
+            errors.append(message)
+        elif strict and trust in {"unknown", "stale", "invalid"} and code.startswith("preview_provenance"):
+            errors.append(message)
+        else:
+            warnings.append(message)
+    return report
+
+
 def append_review_parameter_audit(
     project: Path,
     mode: str,
@@ -1002,8 +1036,9 @@ def validate(
             errors.append("review/manifest.json parameters must be a list")
         if not isinstance(manifest.get("refs", []), list):
             errors.append("review/manifest.json refs must be a list")
-        validate_preview_adapter(project, manifest, errors, checks)
-        validate_preview_mesh(project, manifest, errors, warnings, checks)
+        # The shared preview diagnostic owns asset-path, adapter, mesh-shape,
+        # coordinate-key topology, provenance, metadata, and rendering-risk checks.
+        pass
 
     if isinstance(annotations, dict):
         annotation_items = annotations.get("annotations")
@@ -1116,6 +1151,13 @@ def validate(
         warnings=warnings,
         checks=checks,
     )
+    review_preview_report = append_review_preview_diagnostic(
+        project,
+        strict=bool(step_required or consistency_mode == "strict" or audit_mode == "strict"),
+        errors=errors,
+        warnings=warnings,
+        checks=checks,
+    )
 
     status = "pass" if not errors else "fail"
     snapshot = build_snapshot(
@@ -1142,6 +1184,7 @@ def validate(
         "step_manifest": step_manifest,
         "review_parameter_audit_mode": audit_mode,
         "review_parameter_audit": audit_report,
+        "review_preview": review_preview_report,
         "spec_coverage": spec_coverage_report,
         "consistency_audit_mode": consistency_mode,
         "consistency_audit": consistency_report,

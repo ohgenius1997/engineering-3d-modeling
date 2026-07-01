@@ -19,15 +19,15 @@
 - Domain: engineering 3D model generation
 - Profile: standard
 - Dynamic memory: agentmemory
-- Current phase: Review preview stability guardrail plan documented on `dev-full`
+- Current phase: Review preview stability guardrails implemented on `dev-full`
 - Current branch: dev-full; merge target: main only when explicitly requested
-- Latest conclusion: mobilefan and cdb review-preview comparisons show the useful fix is a front-loaded lightweight guardrail layer integrated with current-context routing, not only a post-failure diagnostic script. The durable plan is documented in `engineering-3d-modeling/references/review-preview-stability.md`, linked from core review/validation docs, and recorded as a durable decision.
-- Next step: implement shared read-only review preview audit helpers, then integrate them into `summarize_model_project.py`, `validate_model_project.py`, `regenerate_from_review.py`, and a future `scripts/diagnose_review_preview.py`. Coordinate System Agreement Gate remains implemented on this branch and should be used in real projects.
+- Latest conclusion: the review preview stability plan is now implemented as a shared standard-library read-only diagnostic helper, a read-only CLI, and lightweight gates in summary, validation, and review regeneration. Unknown/stale/invalid preview trust is surfaced in `validation/current_context.json`; invalid preview assets block validation/regeneration success.
+- Next step: use the new `scripts/diagnose_review_preview.py` and current-context `review_state.preview` projection in real model-project dogfood, then decide whether adapter/backend smoke checks should be implemented as opt-in follow-up work. Coordinate System Agreement Gate remains implemented on this branch and should be used in real projects.
 - Blockers: no functional blocker.
-- Active risks: current review preview validation still accepts missing provenance too easily until implementation lands; strict adapter/backend parameter audits can be slow on imported STEP assemblies; coordinate detection is heuristic rather than a full constraint solver; `experiments/` remains unrelated and should not be touched by this workstream.
+- Active risks: adapter/backend smoke checks are intentionally still opt-in placeholders; strict adapter/backend parameter audits can be slow on imported STEP assemblies; coordinate detection is heuristic rather than a full constraint solver; `experiments/` remains unrelated and should not be touched by this workstream.
 
 ## Handoff
-- Last completed: added the review preview stability guardrail implementation plan, linked it from `SKILL.md`, `references/review-html.md`, `references/context-routing.md`, and `references/validation.md`, and synced the durable decision/product/workflow/domain docs.
-- In progress: documentation-only work; no script implementation started.
-- Validation done: `python3 engineering-3d-modeling/scripts/check_environment.py --json` passed; `python3 engineering-3d-modeling/scripts/quick_validate.py engineering-3d-modeling` passed; `git diff --cached --check` passed. Unit tests were not rerun because this is documentation-only.
-- Known risks: installed skill copies are not synced and should stay that way unless explicitly requested; mobilefan/cdb are external sample projects and were inspected read-only; `docs/coordinate-system-gate-optimization-plan.md` remains an unrelated untracked planning artifact in this worktree.
+- Last completed: implemented `scripts/review_preview_diagnostics.py`, `scripts/diagnose_review_preview.py`, summary/validation/regeneration integration, and unittest coverage for provenance unknown, unsafe manifest paths, invalid indices, coordinate-key closed topology, semantic metadata warnings, part-vs-feature warnings, assembly control warnings, and current-context ready-state gating.
+- In progress: implementation complete; pending only branch commit for this workstream.
+- Validation done: `python3 engineering-3d-modeling/scripts/check_environment.py --json` passed; `python3 engineering-3d-modeling/scripts/quick_validate.py engineering-3d-modeling` passed; `python3 -m unittest discover -s engineering-3d-modeling/tests` passed unsandboxed after sandboxed run failed only on 127.0.0.1 bind permission; `git diff --check` passed.
+- Known risks: installed skill copies are not synced and should stay that way unless explicitly requested; mobilefan/cdb are external sample projects and should remain read-only unless explicitly selected as dogfood targets; `docs/coordinate-system-gate-optimization-plan.md` remains an unrelated untracked planning artifact in this worktree.
