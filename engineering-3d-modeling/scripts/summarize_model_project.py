@@ -388,7 +388,7 @@ def review_preview_diagnostic(project: Path) -> dict[str, Any]:
             "adapter": {},
             "review_controls": {},
         }
-    return review_preview_diagnostics.diagnose(project)
+    return review_preview_diagnostics.public_report(review_preview_diagnostics.diagnose(project))
 
 
 def preview_status_from_diagnostic(diagnostic: dict[str, Any], fallback: dict[str, Any]) -> dict[str, Any]:

@@ -1184,7 +1184,7 @@ def validate(
         "step_manifest": step_manifest,
         "review_parameter_audit_mode": audit_mode,
         "review_parameter_audit": audit_report,
-        "review_preview": review_preview_report,
+        "review_preview": review_preview_diagnostics.public_report(review_preview_report),
         "spec_coverage": spec_coverage_report,
         "consistency_audit_mode": consistency_mode,
         "consistency_audit": consistency_report,

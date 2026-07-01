@@ -447,6 +447,7 @@ def regenerate(
             return fail_with_restore(project, report, transaction, "review-parameter-audit", "review parameter audit failed")
 
     preview_report = review_preview_diagnostics.diagnose(project)
+    public_preview_report = review_preview_diagnostics.public_report(preview_report)
     preview_trust = preview_report.get("trust", {}).get("preview")
     preview_step_status = "pass" if preview_trust == "current" else ("fail" if preview_trust == "invalid" else "warn")
     report["steps"].append(
@@ -457,7 +458,7 @@ def regenerate(
             "reason": preview_report.get("trust", {}).get("reason"),
             "warning_count": len(preview_report.get("warnings", [])),
             "error_count": len(preview_report.get("errors", [])),
-            "result": review_preview_diagnostics.compact_summary(preview_report),
+            "result": review_preview_diagnostics.compact_summary(public_preview_report),
         }
     )
     if preview_trust == "invalid":
@@ -467,7 +468,7 @@ def regenerate(
             transaction,
             "review-preview-stability",
             "regenerated review preview is invalid",
-            errors=preview_report.get("errors", []),
+            errors=public_preview_report.get("errors", []),
         )
 
     if not skip_validation:

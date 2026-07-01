@@ -31,8 +31,8 @@ def human_summary(report: dict) -> str:
         f"Provenance: {provenance.get('status', 'unknown')}",
         f"Rendering risk: {rendering.get('status', 'unknown')}",
         f"Adapter: {adapter.get('status', 'not_declared')}",
-        f"Warnings: {len(report.get('warnings', []))}",
-        f"Errors: {len(report.get('errors', []))}",
+        f"Warnings: {report.get('warning_count', len(report.get('warnings', [])))}",
+        f"Errors: {report.get('error_count', len(report.get('errors', [])))}",
     ]
     for item in report.get("errors", [])[:8]:
         lines.append(f"ERROR {item.get('code')}: {item.get('message')}")
@@ -69,10 +69,11 @@ def main() -> int:
         if report.get("trust", {}).get("preview") == "current":
             report["trust"] = {"preview": "warning", "reason": "requested smoke check is not implemented"}
 
+    public = review_preview_diagnostics.public_report(report)
     if args.format == "json":
-        print(json.dumps(report, indent=2, ensure_ascii=False))
+        print(json.dumps(public, indent=2, ensure_ascii=False))
     else:
-        print(human_summary(report))
+        print(human_summary(review_preview_diagnostics.public_report(report, max_examples=8)))
     return 0 if report.get("status") != "fail" else 1
 
 

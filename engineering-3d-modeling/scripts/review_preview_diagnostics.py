@@ -14,6 +14,8 @@ from typing import Any
 
 SCHEMA = "engineering-3d-modeling.review_preview_diagnostic.v1"
 HASH_KEYS_REQUIRED = ("source_hash", "parameters_hash")
+PRIVATE_REPORT_KEYS = {"_face_normals"}
+BROAD_SAMPLE_KEYS = {"warnings", "errors", "samples", "sample", "pairs", "overlap_pairs"}
 BROAD_PREVIEW_EFFECTS = {"scale_axis", "scale_uniform", "scale_radial", "offset_axis", "offset_radial"}
 LOCAL_FEATURE_KEYWORDS = {
     "battery",
@@ -283,28 +285,28 @@ def semantic_value_present(value: Any) -> bool:
     return isinstance(value, list) and len(value) == 3 and all(isinstance(item, (int, float)) for item in value)
 
 
-def mesh_summary(project: Path, manifest: dict[str, Any], report: dict[str, Any]) -> dict[str, Any]:
+def mesh_summary(project: Path, manifest: dict[str, Any], report: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     preview = manifest.get("preview") if isinstance(manifest.get("preview"), dict) else {}
     mesh_path = safe_review_asset_path(project, preview.get("mesh_json"), "mesh_json", report)
     if mesh_path is None:
         warn(report, "preview_mesh_missing", "review manifest does not declare preview.mesh_json")
-        return {"path": None, "exists": False, "status": "missing"}
+        return {"path": None, "exists": False, "status": "missing"}, {"face_normals": []}
     summary: dict[str, Any] = {"path": rel(mesh_path, project), "exists": mesh_path.is_file(), "sha256": sha256(mesh_path)}
     if not mesh_path.is_file():
         warn(report, "preview_mesh_file_missing", f"declared preview mesh does not exist: {rel(mesh_path, project)}")
         summary["status"] = "missing"
-        return summary
+        return summary, {"face_normals": []}
     data, load_error = load_json(mesh_path)
     if load_error or not isinstance(data, dict):
         error(report, "preview_mesh_json", load_error or "preview mesh must contain a JSON object")
         summary["status"] = "invalid"
-        return summary
+        return summary, {"face_normals": []}
     vertices = data.get("vertices")
     faces = data.get("faces")
     if not isinstance(vertices, list) or not isinstance(faces, list) or not vertices or not faces:
         error(report, "preview_mesh_shape", "preview mesh must contain non-empty vertices and faces lists")
         summary["status"] = "invalid"
-        return summary
+        return summary, {"face_normals": []}
 
     invalid_vertices = [index for index, vertex in enumerate(vertices) if not finite_vertex(vertex)]
     if invalid_vertices:
@@ -421,12 +423,11 @@ def mesh_summary(project: Path, manifest: dict[str, Any], report: dict[str, Any]
             "transparent_parts": sorted(transparent_parts),
             "provenance": data.get("provenance") if isinstance(data.get("provenance"), dict) else {},
             "parameters": data.get("parameters") if isinstance(data.get("parameters"), dict) else {},
-            "_face_normals": face_normals,
         }
     )
     if not any(item.get("code", "").startswith("preview_mesh") for item in report["errors"]):
         add_check(report, "preview-mesh-shape-topology", "pass")
-    return summary
+    return summary, {"face_normals": face_normals}
 
 
 def provenance_summary(project: Path, manifest: dict[str, Any], mesh: dict[str, Any], report: dict[str, Any]) -> dict[str, Any]:
@@ -507,7 +508,13 @@ def adapter_summary(project: Path, manifest: dict[str, Any], report: dict[str, A
     return summary
 
 
-def rendering_risk_summary(manifest: dict[str, Any], mesh: dict[str, Any], report: dict[str, Any]) -> dict[str, Any]:
+def rendering_risk_summary(
+    manifest: dict[str, Any],
+    mesh: dict[str, Any],
+    report: dict[str, Any],
+    *,
+    face_normals: list[tuple[str, list[float], list[float]]] | None = None,
+) -> dict[str, Any]:
     project_info = manifest.get("project") if isinstance(manifest.get("project"), dict) else {}
     part_bboxes = mesh.get("part_bboxes") if isinstance(mesh.get("part_bboxes"), dict) else {}
     transparent_parts = mesh.get("transparent_parts") if isinstance(mesh.get("transparent_parts"), list) else []
@@ -534,7 +541,7 @@ def rendering_risk_summary(manifest: dict[str, Any], mesh: dict[str, Any], repor
         risks.append("large_reference_group")
         warn(report, "assembly_rendering_large_reference_group", "large imported/reference preview groups may skip detailed edge sorting", parts=large_reference)
     near_coplanar = []
-    normals = mesh.get("_face_normals") if isinstance(mesh.get("_face_normals"), list) else []
+    normals = face_normals or []
     for idx, first in enumerate(normals[:300]):
         part_a, normal_a, point_a = first
         for part_b, normal_b, point_b in normals[idx + 1 : 300]:
@@ -618,10 +625,16 @@ def diagnose(project: Path) -> dict[str, Any]:
     manifest, manifest_info = manifest_summary(project, report)
     report["manifest"] = manifest_info
     if manifest:
-        report["mesh"] = mesh_summary(project, manifest, report)
+        mesh, mesh_private = mesh_summary(project, manifest, report)
+        report["mesh"] = mesh
         report["adapter"] = adapter_summary(project, manifest, report)
         report["provenance"] = provenance_summary(project, manifest, report["mesh"], report)
-        report["rendering_risk"] = rendering_risk_summary(manifest, report["mesh"], report)
+        report["rendering_risk"] = rendering_risk_summary(
+            manifest,
+            report["mesh"],
+            report,
+            face_normals=mesh_private.get("face_normals", []),
+        )
         report["assembly_overlap_risk"] = {
             "status": "warning" if report["rendering_risk"].get("overlap_pairs") else "clear",
             "pairs": report["rendering_risk"].get("overlap_pairs", []),
@@ -643,7 +656,54 @@ def diagnose(project: Path) -> dict[str, Any]:
     return report
 
 
+def _is_private_key(key: str) -> bool:
+    return key.startswith("_") or key in PRIVATE_REPORT_KEYS
+
+
+def _should_bound_list(key: str) -> bool:
+    lowered = key.lower()
+    return lowered in BROAD_SAMPLE_KEYS or lowered.endswith("_samples") or lowered.endswith("_pairs")
+
+
+def _sanitize_public(value: Any, *, key: str = "", max_examples: int = 20) -> Any:
+    if isinstance(value, dict):
+        out: dict[str, Any] = {}
+        for child_key, child_value in value.items():
+            if not isinstance(child_key, str) or _is_private_key(child_key):
+                continue
+            if isinstance(child_value, list) and _should_bound_list(child_key):
+                out[child_key] = [
+                    _sanitize_public(item, key=child_key, max_examples=max_examples)
+                    for item in child_value[:max_examples]
+                ]
+                if len(child_value) > max_examples:
+                    out.setdefault(f"{child_key}_total", len(child_value))
+                    out.setdefault(f"{child_key}_truncated", len(child_value) - max_examples)
+            else:
+                out[child_key] = _sanitize_public(child_value, key=child_key, max_examples=max_examples)
+        return out
+    if isinstance(value, list):
+        items = value[:max_examples] if _should_bound_list(key) else value
+        return [_sanitize_public(item, key=key, max_examples=max_examples) for item in items]
+    return value
+
+
+def public_report(report: dict[str, Any], *, max_examples: int = 20) -> dict[str, Any]:
+    """Return a bounded diagnostic report suitable for logs and persistence."""
+    sanitized = _sanitize_public(report, max_examples=max_examples)
+    if not isinstance(sanitized, dict):
+        return {}
+    warnings = report.get("warnings")
+    errors = report.get("errors")
+    if isinstance(warnings, list):
+        sanitized["warning_count"] = len(warnings)
+    if isinstance(errors, list):
+        sanitized["error_count"] = len(errors)
+    return sanitized
+
+
 def compact_summary(report: dict[str, Any]) -> dict[str, Any]:
+    report = public_report(report)
     return {
         "status": report.get("status"),
         "trust": report.get("trust", {}),

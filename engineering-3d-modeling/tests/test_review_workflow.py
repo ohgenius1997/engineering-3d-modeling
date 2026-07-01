@@ -215,6 +215,55 @@ class ReviewWorkflowTests(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(mesh, indent=2) + "\n", encoding="utf-8")
 
+    def write_near_coplanar_preview_mesh(self) -> None:
+        manifest = self.set_manifest_preview()
+        manifest["project"]["kind"] = "assembly"
+        manifest["preview"]["mesh_closed"] = False
+        manifest["parts"] = [
+            {"id": "body", "role": "generated"},
+            {"id": "lid", "role": "generated"},
+        ]
+        (self.project / "review" / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+        mesh = {
+            "schema": "engineering-3d-modeling.preview_mesh.v1",
+            "units": "mm",
+            "provenance": self.preview_provenance(),
+            "vertices": [
+                [0, 0, 0],
+                [1, 0, 0],
+                [0, 1, 0],
+                [0.2, 0.2, 0.0],
+                [1.2, 0.2, 0.0],
+                [0.2, 1.2, 0.0],
+            ],
+            "faces": [
+                {
+                    "indices": [0, 1, 2],
+                    "part_id": "body",
+                    "feature_id": "body_face",
+                    "world_point": [0, 0, 0],
+                    "normal": [0, 0, 1],
+                },
+                {
+                    "indices": [3, 4, 5],
+                    "part_id": "lid",
+                    "feature_id": "lid_face",
+                    "world_point": [0.2, 0.2, 0.0],
+                    "normal": [0, 0, 1],
+                },
+            ],
+        }
+        mesh["provenance"]["manifest_hash"] = validate_model_project.file_sha256(
+            self.project / "review" / "manifest.json"
+        )
+        path = self.project / "review" / "cache" / "current_mesh.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(mesh, indent=2) + "\n", encoding="utf-8")
+
+    def assert_no_private_diagnostics(self, value: object) -> None:
+        text = json.dumps(value, sort_keys=True, ensure_ascii=False)
+        self.assertNotIn("_face_normals", text)
+
     def write_current_validation_report(self) -> None:
         yaml = load_yaml()
         spec = yaml.safe_load((self.project / "spec" / "current.yaml").read_text(encoding="utf-8"))
@@ -1069,6 +1118,91 @@ The current model is a Fusion 360 API script.
 
         codes = {item["code"] for item in diagnostic["warnings"]}
         self.assertIn("review_control_broad_assembly_effect", codes)
+
+    def test_public_review_preview_report_strips_private_keys_bounds_samples_and_preserves_counts(self) -> None:
+        raw = {
+            "status": "warn",
+            "trust": {"preview": "warning", "reason": "unit-test"},
+            "warnings": [{"code": f"warn_{index}", "message": "warning"} for index in range(12)],
+            "errors": [{"code": f"err_{index}", "message": "error"} for index in range(9)],
+            "mesh": {"_face_normals": [["body", [0, 0, 1], [0, 0, 0]]], "status": "pass"},
+            "rendering_risk": {
+                "status": "warning",
+                "overlap_pairs": [[f"a{index}", f"b{index}"] for index in range(11)],
+                "samples": [{"code": f"sample_{index}"} for index in range(10)],
+            },
+        }
+
+        public = review_preview_diagnostics.public_report(raw, max_examples=5)
+
+        self.assert_no_private_diagnostics(public)
+        self.assertIn("_face_normals", raw["mesh"])
+        self.assertEqual(len(public["warnings"]), 5)
+        self.assertEqual(public["warning_count"], 12)
+        self.assertEqual(public["warnings_total"], 12)
+        self.assertEqual(len(public["errors"]), 5)
+        self.assertEqual(public["error_count"], 9)
+        self.assertEqual(public["errors_total"], 9)
+        self.assertEqual(len(public["rendering_risk"]["overlap_pairs"]), 5)
+        self.assertEqual(public["rendering_risk"]["overlap_pairs_total"], 11)
+        self.assertEqual(len(public["rendering_risk"]["samples"]), 5)
+
+    def test_review_preview_near_coplanar_risk_survives_public_boundary_without_face_normals(self) -> None:
+        self.write_near_coplanar_preview_mesh()
+
+        diagnostic = review_preview_diagnostics.diagnose(self.project)
+        public = review_preview_diagnostics.public_report(diagnostic)
+
+        codes = {item["code"] for item in public["warnings"]}
+        self.assertIn("assembly_rendering_near_coplanar", codes)
+        self.assertIn("near_coplanar_surfaces", public["rendering_risk"]["risks"])
+        self.assert_no_private_diagnostics(diagnostic)
+        self.assert_no_private_diagnostics(public)
+
+    def test_diagnose_review_preview_json_outputs_public_report(self) -> None:
+        self.write_near_coplanar_preview_mesh()
+
+        result = subprocess.run(
+            [sys.executable, str(SCRIPTS / "diagnose_review_preview.py"), str(self.project), "--format", "json"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assert_no_private_diagnostics(report)
+        self.assertIn("warning_count", report)
+        codes = {item["code"] for item in report["warnings"]}
+        self.assertIn("assembly_rendering_near_coplanar", codes)
+
+    def test_current_context_and_validation_reports_store_public_review_preview_diagnostics(self) -> None:
+        self.write_near_coplanar_preview_mesh()
+
+        context = summarize_model_project.write_current_context(self.project)
+        saved = json.loads((self.project / "validation" / "current_context.json").read_text(encoding="utf-8"))
+        validation = validate_model_project.validate(self.project, require_step=False)
+
+        self.assert_no_private_diagnostics(context)
+        self.assert_no_private_diagnostics(saved)
+        self.assert_no_private_diagnostics(validation["review_preview"])
+        self.assertIn("preview", saved["review_state"])
+        self.assertIn("rendering_risk", saved["review_state"]["preview"])
+        self.assertIn("warning_count", saved["review_preview_diagnostic"])
+        self.assertIn("assembly_rendering_near_coplanar", "\n".join(validation["warnings"]))
+
+    def test_regenerate_output_and_refreshed_current_context_do_not_leak_private_review_diagnostics(self) -> None:
+        self.write_fake_model_source()
+        self.write_near_coplanar_preview_mesh()
+
+        result = self.regenerate_review_project()
+        context = json.loads((self.project / "validation" / "current_context.json").read_text(encoding="utf-8"))
+
+        self.assertEqual(result["status"], "pass", result)
+        self.assert_no_private_diagnostics(result)
+        self.assert_no_private_diagnostics(context)
+        preview_step = [step for step in result["steps"] if step.get("step") == "review-preview-stability"][0]
+        self.assertIn("near_coplanar_surfaces", preview_step["result"]["rendering_risk"]["risks"])
 
     def test_current_context_does_not_treat_unknown_preview_as_draft_ready(self) -> None:
         self.write_preview_mesh(self.tetra_mesh(provenance={}))
