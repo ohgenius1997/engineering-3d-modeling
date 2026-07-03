@@ -98,6 +98,7 @@ Read only the references needed for the task:
 - `references/assemblies-and-layout.md`: fixed components, layout specs, generated parts, gear trains, and assembly validation.
 - `references/formulas.md`: equation-driven curves, profiles, and formula validation.
 - `references/review-html.md`: review manifest, parameter patches, selector refs, and annotation data.
+- `references/review-preview-stability.md`: preview mesh provenance, semantic mesh metadata, adapter policy, rendering-risk guardrails, and the implementation plan for lightweight preview diagnostics.
 - `references/validation.md`: V1 validation gates, current/handoff consistency audit, and report expectations.
 
 ## Bundled Scripts

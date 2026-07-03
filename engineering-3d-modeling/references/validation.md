@@ -25,6 +25,7 @@ V1 validation should distinguish:
 - spec-to-source coverage checks that prevent declared features, placements, constraints, validation targets, or geometry parameters from silently staying unimplemented.
 - source interface checks that prove scripts can import `source/model.py` and call `load_parameters(path)` plus `build_model(params)` without relying on direct CLI STEP export.
 - review annotation clarity checks, preview provenance checks, and regenerate transaction restore checks for safe review iteration.
+- review preview stability checks for template drift, manifest asset routing, mesh shape, coordinate-key topology, semantic face metadata, adapter scope, and assembly rendering risk. See `references/review-preview-stability.md`.
 
 ## Minimum Project Checks
 
@@ -148,6 +149,8 @@ Missing coordinate sections are warnings for simple symmetric parts when no dire
 
 `review/cache/current_mesh.json` may record `provenance` hashes for source, parameters, spec, review manifest, and adapter files. Source, parameter, or adapter drift means the preview is stale. Spec/manifest metadata drift may be reported separately because lifecycle or STEP-pointer changes do not necessarily change preview geometry.
 
+Missing or null source, parameter, or adapter provenance hashes mean preview freshness cannot be proved. Treat the preview as `unknown` or a validation warning/failure according to command strictness; do not silently report it as current.
+
 ## Geometry Checks
 
 For parts:
@@ -178,7 +181,10 @@ Check that:
 - parts and refs use stable ids,
 - part projects use at most one real manifest part and distinguish subregions with `feature_id`,
 - preview mesh face groups match part-vs-feature semantics,
+- generated reviewable mesh faces carry stable semantic metadata such as `feature_id`, `world_point`, and `normal` when annotations or adapters need feature-level targeting,
 - preview mesh is closed when the source solid is closed, including caps on revolved cones, ducts, hubs, and other surfaces,
+- preview topology checks merge edges by rounded coordinates rather than raw vertex index pairs, because CAD tessellation may duplicate vertices along face boundaries,
+- assembly previews report rendering-risk warnings when visible parts overlap in a way that can expose 2D painter-sort artifacts; this warning does not by itself prove CAD interference,
 - annotations parse and have target refs when provided,
 - current annotations are user-authored open review records, not agent diagnostics or already-consumed notes,
 - parameter patches refer to declared manifest parameters that remain editable in `parameters.yaml`,

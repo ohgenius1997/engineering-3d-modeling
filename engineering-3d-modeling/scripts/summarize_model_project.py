@@ -108,6 +108,11 @@ try:
 except Exception:  # pragma: no cover - summary should degrade if imported standalone
     review_validation = None  # type: ignore[assignment]
 
+try:
+    import review_preview_diagnostics
+except Exception:  # pragma: no cover - summary should degrade if imported standalone
+    review_preview_diagnostics = None  # type: ignore[assignment]
+
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
@@ -366,6 +371,44 @@ def preview_status(project: Path, review_mesh: dict[str, Any]) -> dict[str, Any]
     return {"status": status, "stale_reasons": stale, "metadata_drift": metadata, "provenance": provenance}
 
 
+def review_preview_diagnostic(project: Path) -> dict[str, Any]:
+    if review_preview_diagnostics is None:
+        return {
+            "schema": "engineering-3d-modeling.review_preview_diagnostic.v1",
+            "status": "warn",
+            "trust": {"preview": "unknown", "reason": "review_preview_diagnostics unavailable"},
+            "checks": [],
+            "warnings": [{"code": "diagnostic_unavailable", "message": "review_preview_diagnostics unavailable"}],
+            "errors": [],
+            "template": {},
+            "manifest": {},
+            "mesh": {},
+            "provenance": {},
+            "rendering_risk": {},
+            "adapter": {},
+            "review_controls": {},
+        }
+    return review_preview_diagnostics.public_report(review_preview_diagnostics.diagnose(project))
+
+
+def preview_status_from_diagnostic(diagnostic: dict[str, Any], fallback: dict[str, Any]) -> dict[str, Any]:
+    trust = diagnostic.get("trust") if isinstance(diagnostic.get("trust"), dict) else {}
+    status = trust.get("preview")
+    if not isinstance(status, str):
+        return fallback
+    provenance = diagnostic.get("provenance") if isinstance(diagnostic.get("provenance"), dict) else {}
+    out: dict[str, Any] = {
+        "status": status,
+        "reason": trust.get("reason", ""),
+        "stale_reasons": provenance.get("stale", fallback.get("stale_reasons", [])),
+        "metadata_drift": provenance.get("metadata_drift", fallback.get("metadata_drift", [])),
+    }
+    recorded = provenance.get("recorded")
+    if isinstance(recorded, dict):
+        out["provenance"] = recorded
+    return out
+
+
 def step_summary(project: Path, mesh_hash: str | None) -> dict[str, Any]:
     manifest_path = project / "outputs" / "step" / "manifest.json"
     manifest = load_json(manifest_path, {})
@@ -597,6 +640,12 @@ def review_state(
         if item.get("review_exposed") and item.get("status") not in {"current", "patch_pending"}
     ]
     preview = context["preview"]
+    diagnostic = context.get("review_preview_diagnostic", {})
+    diagnostic_summary = (
+        review_preview_diagnostics.compact_summary(diagnostic)
+        if review_preview_diagnostics is not None and isinstance(diagnostic, dict)
+        else diagnostic
+    )
     return {
         "pending_input": {
             "parameter_patches": context["pending_review"]["parameter_patches"],
@@ -605,8 +654,16 @@ def review_state(
         "annotation_clarity": annotation_clarity_summary(project),
         "preview": {
             "status": preview.get("status"),
+            "trust": context.get("trust", {}).get("review_preview"),
             "provenance": "present" if review_mesh.get("provenance") else "missing",
             "mesh": review_mesh.get("path"),
+            "template": diagnostic_summary.get("template", {}) if isinstance(diagnostic_summary, dict) else {},
+            "manifest": diagnostic_summary.get("manifest", {}) if isinstance(diagnostic_summary, dict) else {},
+            "mesh_summary": diagnostic_summary.get("mesh", {}) if isinstance(diagnostic_summary, dict) else {},
+            "provenance_summary": diagnostic_summary.get("provenance", {}) if isinstance(diagnostic_summary, dict) else {},
+            "rendering_risk": diagnostic_summary.get("rendering_risk", {}) if isinstance(diagnostic_summary, dict) else {},
+            "adapter": diagnostic_summary.get("adapter", {}) if isinstance(diagnostic_summary, dict) else {},
+            "review_controls": diagnostic_summary.get("review_controls", {}) if isinstance(diagnostic_summary, dict) else {},
         },
         "parameter_panel": {
             "status": "current" if not stale_panel else "stale",
@@ -824,8 +881,11 @@ def risk_escalation(project: Path, context: dict[str, Any], parameters_state: li
     )
     if gap_count:
         reasons.append(f"coverage gap(s): {gap_count}")
-    if context.get("preview", {}).get("status") == "stale":
+    preview_status_value = context.get("preview", {}).get("status")
+    if preview_status_value == "stale":
         reasons.append("preview provenance is stale")
+    elif preview_status_value in {"unknown", "invalid"}:
+        reasons.append(f"review preview trust is {preview_status_value}")
     if context.get("validation", {}).get("status") == "fail":
         reasons.append("validation report is failing")
     return reasons
@@ -878,7 +938,7 @@ def minimum_reads_for(
         if next_action == "consume_annotation":
             reads.extend(["spec/current.yaml", "parameters.yaml", "source/model.py"])
     elif next_action == "update_review_preview":
-        reads.extend(["review/manifest.json", "parameters.yaml", "source/model.py"])
+        reads.extend(["review/manifest.json", "review/cache/current_mesh.json", "parameters.yaml", "source/model.py"])
     elif next_action == "fix_validation":
         reads.extend(["validation/report.json", "spec/current.yaml", "parameters.yaml", "source/model.py"])
     elif next_action == "fix_coverage":
@@ -918,6 +978,7 @@ def gate_plan_for(next_action: str, context: dict[str, Any], escalation_reasons:
             "source_build_smoke",
             "sync_review_parameters",
             "review_parameter_audit",
+            "review_preview_stability",
             "update_current_context",
         ],
         "fix_validation": ["rerun_failing_validation", "update_current_context"],
@@ -942,6 +1003,13 @@ def gate_plan_for(next_action: str, context: dict[str, Any], escalation_reasons:
             required.append("coverage_audit")
     if context.get("step", {}).get("state") == "not_exported":
         optional.append("export_step_after_preview_confirmation")
+    if context.get("preview", {}).get("status") in {"unknown", "stale", "invalid"}:
+        if "review_preview_stability" not in required:
+            required.append("review_preview_stability")
+        if "diagnose_review_preview" not in optional:
+            optional.append("diagnose_review_preview")
+    elif context.get("preview", {}).get("status") == "warning":
+        optional.append("diagnose_review_preview")
     return {"for_next_action": next_action, "required": required, "optional": optional, "skipped": skipped}
 
 
@@ -966,12 +1034,13 @@ def routing_summary(project: Path, context: dict[str, Any], parameters_state: li
         next_action = "fix_coverage"
     elif context["coverage"].get("status") == "warn":
         next_action = "fix_coverage"
-    elif context["preview"].get("status") in {"stale", "missing", "unknown"}:
+    elif context["preview"].get("status") in {"stale", "missing", "unknown", "invalid"}:
         next_action = "update_review_preview"
     if context["coverage"].get("status") in {"warn", "fail", "not_run"}:
         tags.append("spec_coverage_audit")
-    if context["preview"].get("status") in {"stale", "missing", "unknown"}:
+    if context["preview"].get("status") in {"stale", "missing", "unknown", "invalid"}:
         tags.append("update_review_preview")
+        tags.append("review_preview_stability")
     if context["validation"].get("status") == "fail":
         tags.append("validation_failure")
     if next_action in {"consume_annotation", "fix_coverage"}:
@@ -1011,6 +1080,8 @@ def blockers(context: dict[str, Any]) -> list[str]:
         out.append("validation/report.json status is fail")
     if context["coverage"].get("status") == "fail":
         out.append("validation/spec_coverage.json status is fail")
+    if context["preview"].get("status") in {"unknown", "stale", "invalid"}:
+        out.append(f"review preview trust is {context['preview'].get('status')}")
     clarity = context.get("review_state", {}).get("annotation_clarity", {})
     if clarity.get("status") == "fail":
         out.append("high-risk review annotations need clarification before modeling")
@@ -1059,7 +1130,7 @@ def ready_states(project: Path, context: dict[str, Any], phase: str, manifest: d
         and coordinate_ready
         and context["validation"].get("status") != "fail"
     )
-    review_preview_ready = context["preview"].get("status") == "current"
+    review_preview_ready = context["preview"].get("status") in {"current", "warning"}
     draft_review_ready = authoring_ready and review_preview_ready
     export_ready = context["step"].get("state") == "exported" and context["step"].get("stale") is False
     return {
@@ -1090,7 +1161,8 @@ def summarize(project: Path) -> dict[str, Any]:
     pending_parameter_ids = sorted(patch_value_map(project))
     coord_state = coordinate_state(spec_text, kind, annotation_texts, pending_parameter_ids)
     review_mesh = review_mesh_summary(project, manifest)
-    preview = preview_status(project, review_mesh)
+    diagnostic = review_preview_diagnostic(project)
+    preview = preview_status_from_diagnostic(diagnostic, preview_status(project, review_mesh))
     coverage = coverage_summary(project)
     context = {
         "schema": SCHEMA,
@@ -1112,13 +1184,14 @@ def summarize(project: Path) -> dict[str, Any]:
         "key_parameters": parameter_summaries(params_text),
         "layout_facts": layout_facts(project),
         "unresolved": existing_unresolved(project),
+        "review_preview_diagnostic": diagnostic,
     }
     context["step"]["export_allowed"] = not (
         context["pending_review"]["annotations"] or context["pending_review"]["parameter_patches"]
     ) and not coord_state.get("requires_clarification")
     context["parameter_state"] = parameter_state(project, params_text, manifest, review_mesh, preview, coverage)
-    context["review_state"] = review_state(project, context, manifest, review_mesh, context["parameter_state"])
     context["trust"] = trust_summary(context, context["parameter_state"])
+    context["review_state"] = review_state(project, context, manifest, review_mesh, context["parameter_state"])
     context["ready_states"] = ready_states(project, context, str(phase), manifest)
     context["routing"] = routing_summary(project, context, context["parameter_state"])
     context["gate_plan"] = gate_plan_for(
