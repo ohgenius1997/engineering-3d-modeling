@@ -1147,6 +1147,20 @@ The current model is a Fusion 360 API script.
         self.assertEqual(public["rendering_risk"]["overlap_pairs_total"], 11)
         self.assertEqual(len(public["rendering_risk"]["samples"]), 5)
 
+    def test_compact_review_preview_summary_preserves_true_counts_after_public_truncation(self) -> None:
+        raw = {
+            "status": "warn",
+            "trust": {"preview": "warning", "reason": "unit-test"},
+            "warnings": [{"code": f"warn_{index}", "message": "warning"} for index in range(30)],
+            "errors": [{"code": f"err_{index}", "message": "error"} for index in range(25)],
+            "mesh": {"status": "pass"},
+        }
+
+        summary = review_preview_diagnostics.compact_summary(raw)
+
+        self.assertEqual(summary["warning_count"], 30)
+        self.assertEqual(summary["error_count"], 25)
+
     def test_review_preview_near_coplanar_risk_survives_public_boundary_without_face_normals(self) -> None:
         self.write_near_coplanar_preview_mesh()
 

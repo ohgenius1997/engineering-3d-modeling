@@ -718,6 +718,6 @@ def compact_summary(report: dict[str, Any]) -> dict[str, Any]:
         "rendering_risk": report.get("rendering_risk", {}),
         "adapter": report.get("adapter", {}),
         "review_controls": report.get("review_controls", {}),
-        "warning_count": len(report.get("warnings", [])),
-        "error_count": len(report.get("errors", [])),
+        "warning_count": report.get("warning_count", len(report.get("warnings", []))),
+        "error_count": report.get("error_count", len(report.get("errors", []))),
     }
