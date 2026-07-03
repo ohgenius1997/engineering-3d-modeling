@@ -89,6 +89,7 @@ Project facts:
 Rules:
 - Read the installed skill's `references/context-routing.md` for task tags, minimum reads, artifact boundaries, controlled modeling intent templates, and review annotation clarity gate. Do not copy that routing table into this project.
 - Confirm or record the coordinate system before geometry when direction words, assemblies, fixed components, shell/lid splits, cutouts, airflow, access directions, or imported-component transforms can affect placement or fit.
+- Before geometry/source edits or preview-changing regeneration, compare the current user request with `spec/current.yaml`, `parameters.yaml`, the recorded coordinate system, fixed-component placements, constraints, preserve rules, and validation targets. If the request is ambiguous, self-contradictory, conflicts with authoring truth, or has multiple geometry-valid interpretations, ask targeted clarification questions before modeling. Do not guess through blocking ambiguity; record confirmed answers in structured truth, not `brief.md`.
 - Keep `brief.md` short. Do not put open questions, long requirements, parameter tables, bbox data, validation evidence, history, or agent diagnostics there.
 - Treat `review/annotations.json` and `review/parameter_patch.json` as review input, not CAD truth. Do not store agent diagnostics or consumed notes in annotations.
 - If a review annotation is unclear about target, operation, reference, direction, dimensions, scope, preserve rules, or validation, ask or record an explicit low-risk assumption before modeling.

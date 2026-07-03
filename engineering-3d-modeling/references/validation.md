@@ -141,6 +141,8 @@ Use warning findings as handoff blockers when they mean the agent cannot prove c
 
 ## Review Iteration Gates
 
+Before geometry/source edits or visible-preview regeneration, compare the current user request with structured authoring truth: `spec/current.yaml`, `parameters.yaml`, the recorded coordinate system, fixed-component placements, constraints, preserve rules, and validation targets. If the request contradicts these artifacts or has multiple geometry-valid interpretations, route to `clarify_modeling_intent` before editing. Do not turn a blocking ambiguity into a silent assumption.
+
 Before consuming annotations, run the review annotation clarity audit. High-risk annotations involving holes, clearances, assembly fit, axes, collision/interference, mounting, cutouts, batteries, PCBs, or manufacturing must be clear about target, operation, reference, direction, dimensions, scope, preserve rules, and validation. If a low-risk annotation is missing fields, record the assumption in `validation/current_context.json` or `spec/current.yaml` before modeling.
 
 Missing coordinate sections are warnings for simple symmetric parts when no direction-sensitive edit is pending, but blockers for assemblies, shell/lid splits, fixed-component layouts, cutouts, airflow/access directions, imported-component transforms, or annotations that use direction aliases. Direction terms such as front, back, left, right, top, bottom, inlet, outlet, 前, 后, 左, 右, 上, 下, 前壳, 后壳, 进风, 出风, 右侧, and 左侧 must map through `spec/current.yaml` aliases before geometry edits proceed.
