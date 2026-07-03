@@ -20,7 +20,7 @@ When multiple tags apply, merge their minimum reads. Prefer structured truth and
 
 For existing projects, `validation/current_context.json` is the low-token caller control plane. A future agent should first inspect:
 
-- `routing.next_action`: the project-state default operation, such as `inspect`, `clarify_coordinate_system`, `apply_parameter_patch`, `clarify_review_annotation`, `consume_annotation`, `update_review_preview`, `fix_validation`, or `fix_coverage`. It does not override the user's current explicit intent; merge user intent with current context before acting.
+- `routing.next_action`: the project-state default operation, such as `inspect`, `clarify_modeling_intent`, `clarify_coordinate_system`, `apply_parameter_patch`, `clarify_review_annotation`, `consume_annotation`, `update_review_preview`, `fix_validation`, or `fix_coverage`. It does not override the user's current explicit intent; merge user intent with current context before acting.
 - `routing.context_cost`: expected context size, from `tiny` through `large`.
 - `routing.minimum_reads`: the smallest file set needed before acting.
 - `routing.escalation_reasons`: risk or state reasons that made the route larger.
@@ -59,6 +59,14 @@ Do not treat missing STEP in a draft-review project as a default export route. `
 - Writes: `spec/current.yaml` coordinate system, direction aliases, component frames, imported-component coordinate handling, and refreshed `validation/current_context.json`.
 - Forbidden writes: no geometry/source changes while coordinate assumptions would affect placement, splits, cutouts, airflow/access directions, imported-component transforms, assembly fit, or direction-sensitive review edits and remain ambiguous.
 - Validation expectations: coordinate section exists; units, origin, axes, positive directions, human direction aliases, source status, and imported-component transforms are recorded; assemblies and direction-sensitive edits route to `clarify_coordinate_system` until the agreement is usable.
+
+### `clarify_modeling_intent`
+
+- Minimum reads: user request, `validation/current_context.json` or summary output, `spec/current.yaml`, `parameters.yaml`, and any files named by the current route's `routing.minimum_reads`.
+- Optional reads: `source/model.py`, `validation/layout_report.json`, `validation/feature_registry.json`, `review/annotations.json`, `review/manifest.json`, fixed-component inputs, and relevant task-specific references.
+- Writes: confirmed answers into `spec/current.yaml` decisions/constraints/placements/features/coordinate system, `parameters.yaml` when an adjustable parameter is confirmed, and refreshed `validation/current_context.json`.
+- Forbidden writes: no `source/model.py` edits, preview regeneration, STEP export, or report-only success while the current request conflicts with recorded authoring truth or has multiple geometry-valid interpretations.
+- Validation expectations: compare the current request with coordinate aliases, fixed-component placements, dimensions, constraints, preserve rules, validation targets, and existing parameters. Ask targeted questions for blocking ambiguity. Low-risk defaults may proceed only when recorded as assumptions; assembly fit, holes, clearances, coordinate directions, fixed-component containment, collisions, access openings, and manufacturability are not low-risk by default.
 
 ### `consume_review_feedback`
 

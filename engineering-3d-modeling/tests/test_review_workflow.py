@@ -315,6 +315,9 @@ class ReviewWorkflowTests(unittest.TestCase):
         self.assertIn("references/context-routing.md", agents)
         self.assertIn("scripts/summarize_model_project.py", agents)
         self.assertIn("review annotation clarity gate", agents)
+        self.assertIn("multiple geometry-valid interpretations", agents)
+        self.assertIn("ask targeted clarification questions before modeling", agents)
+        self.assertIn("record confirmed answers in structured truth", agents)
         self.assertNotIn("new_model_project", agents)
         self.assertNotIn("preview_vs_cad_mismatch", agents)
 
@@ -365,6 +368,7 @@ class ReviewWorkflowTests(unittest.TestCase):
         for tag in [
             "new_model_project",
             "continue_existing_project",
+            "clarify_modeling_intent",
             "coordinate_system_gate",
             "consume_review_feedback",
             "update_review_preview",
