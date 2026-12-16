@@ -1640,6 +1640,67 @@ The current model is a Fusion 360 API script.
         self.assertEqual(report["status"], "fail")
         self.assertIn("shroud_wall", "\n".join(report["errors"]))
 
+    def test_review_parameter_audit_rejects_geometry_adapter_that_does_not_move_preview(self) -> None:
+        self.write_fake_model_source()
+        manifest_path = self.project / "review" / "manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest["preview"]["adapter_js"] = "cache/preview_adapter.js"
+        manifest["parameters"][0]["preview"] = {"effect": "adapter", "baseline": manifest["parameters"][0]["value"]}
+        manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+        adapter_path = self.project / "review" / "cache" / "preview_adapter.js"
+        adapter_path.write_text(
+            "window.Engineering3DPreviewAdapter = {generateMesh() { return {vertices: [[0,0,0], [1,0,0], [0,1,0]], faces: [{indices: [0,1,2]}]}; }};\n",
+            encoding="utf-8",
+        )
+
+        audit = audit_review_parameters.audit(self.project, mode="strict")
+
+        self.assertEqual(audit["status"], "fail", audit)
+        disabled = {item["id"]: item["reason"] for item in audit["disabled_parameters"]}
+        self.assertIn("body_length", disabled)
+        self.assertIn("adapter preview mesh", disabled["body_length"])
+
+    def test_review_parameter_audit_rejects_slider_range_that_can_violate_spec_constraint(self) -> None:
+        yaml = load_yaml()
+        spec_path = self.project / "spec" / "current.yaml"
+        spec = yaml.safe_load(spec_path.read_text(encoding="utf-8"))
+        spec["constraints"]["formal"] = [
+            {
+                "type": "parameter_constraint",
+                "params": ["body_width", "body_length"],
+                "relation": "body_width < body_length",
+            }
+        ]
+        spec_path.write_text(yaml.safe_dump(spec, sort_keys=False), encoding="utf-8")
+
+        audit = audit_review_parameters.audit(self.project, mode="basic")
+
+        self.assertEqual(audit["status"], "fail", audit)
+        disabled = {item["id"]: item["reason"] for item in audit["disabled_parameters"]}
+        self.assertIn("body_width", disabled)
+        self.assertIn("body_length", disabled)
+        self.assertIn("slider range can violate", disabled["body_width"])
+
+    def test_parameter_patch_validation_rejects_spec_constraint_violation(self) -> None:
+        yaml = load_yaml()
+        spec_path = self.project / "spec" / "current.yaml"
+        spec = yaml.safe_load(spec_path.read_text(encoding="utf-8"))
+        spec["constraints"]["formal"] = [
+            {
+                "type": "parameter_constraint",
+                "params": ["body_width", "body_length"],
+                "relation": "body_width < body_length",
+            }
+        ]
+        spec_path.write_text(yaml.safe_dump(spec, sort_keys=False), encoding="utf-8")
+
+        errors = review_validation.validate_patch_against_project(
+            self.project,
+            self.patch_doc("body_length", 20.0),
+        )
+
+        self.assertIn("parameter constraint violation", "\n".join(errors))
+
     def test_review_parameter_audit_rejects_local_feature_generic_morph(self) -> None:
         yaml = load_yaml()
         params_path = self.project / "parameters.yaml"
