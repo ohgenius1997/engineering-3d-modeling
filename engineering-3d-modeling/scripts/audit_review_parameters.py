@@ -659,8 +659,12 @@ function generate(override) {
   return signature(result);
 }
 const baseline = generate(null);
-const changed = generate({id: input.parameterId, value: input.changedValue});
-process.stdout.write(JSON.stringify({changed: JSON.stringify(baseline) !== JSON.stringify(changed), baseline, changed}));
+const changedSignature = generate({id: input.parameterId, value: input.changedValue});
+process.stdout.write(JSON.stringify({
+  changed: JSON.stringify(baseline) !== JSON.stringify(changedSignature),
+  baseline,
+  changedSignature
+}));
 """
 
 
@@ -738,6 +742,66 @@ def has_live_preview_binding(data: Any) -> bool:
     return effect in PREVIEW_EFFECTS and effect != "none"
 
 
+def parameter_domain(data: Any, *, exposed: bool) -> tuple[float, float] | None:
+    current = numeric(parameter_value(data))
+    if current is None:
+        return None
+    if not exposed:
+        return (current, current)
+    minimum = parameter_meta_number(data, "min")
+    maximum = parameter_meta_number(data, "max")
+    low = current if minimum is None else minimum
+    high = current if maximum is None else maximum
+    if low > high:
+        return None
+    return (low, high)
+
+
+def relation_always_holds(left: tuple[float, float], operator: str, right: tuple[float, float]) -> bool:
+    left_low, left_high = left
+    right_low, right_high = right
+    if operator == "<":
+        return left_high < right_low
+    if operator == "<=":
+        return left_high <= right_low
+    if operator == ">":
+        return left_low > right_high
+    if operator == ">=":
+        return left_low >= right_high
+    return True
+
+
+def review_constraint_range_issues(
+    parameters: dict[str, Any],
+    manifest_by_id: dict[str, dict[str, Any]],
+    spec_doc: dict[str, Any],
+) -> dict[str, list[str]]:
+    issues: dict[str, list[str]] = {}
+    exposed_ids = set(manifest_by_id)
+    for constraint in review_validation.simple_parameter_constraints(spec_doc):
+        left_id = constraint["left"]
+        right_id = constraint["right"]
+        involved_exposed = [parameter_id for parameter_id in [left_id, right_id] if parameter_id in exposed_ids]
+        if not involved_exposed:
+            continue
+        if left_id not in parameters or right_id not in parameters:
+            continue
+        left = parameter_domain(parameters[left_id], exposed=left_id in exposed_ids)
+        right = parameter_domain(parameters[right_id], exposed=right_id in exposed_ids)
+        if left is None or right is None:
+            continue
+        if relation_always_holds(left, constraint["operator"], right):
+            continue
+        message = (
+            "review slider range can violate spec parameter constraint "
+            f"{constraint['relation']} "
+            f"(allowed {left_id}={left[0]}..{left[1]}, {right_id}={right[0]}..{right[1]})"
+        )
+        for parameter_id in involved_exposed:
+            issues.setdefault(parameter_id, []).append(message)
+    return issues
+
+
 def report_status(disabled_parameters: list[dict[str, str]], new_candidates: list[dict[str, str]], warnings: list[str]) -> str:
     if disabled_parameters:
         return "fail"
@@ -753,6 +817,7 @@ def audit(project: Path, *, mode: str = "basic") -> dict[str, Any]:
     project = project.expanduser().resolve()
     parameters_doc = review_validation.load_parameters_doc(project)
     manifest = review_validation.load_manifest_doc(project)
+    spec_doc = review_validation.load_spec_doc(project)
     parameters = parameters_doc.get("parameters")
     if not isinstance(parameters, dict):
         raise RuntimeError("parameters.yaml must contain a parameters mapping")
@@ -767,6 +832,7 @@ def audit(project: Path, *, mode: str = "basic") -> dict[str, Any]:
     preview_probe = PreviewMeshProbe(project, manifest)
     adapter_probe = AdapterPreviewProbe(project, manifest)
     manifest_by_id = manifest_parameter_map(manifest)
+    constraint_range_issues = review_constraint_range_issues(parameters, manifest_by_id, spec_doc)
 
     for parameter in manifest_parameters(manifest):
         parameter_id = parameter.get("id")
@@ -781,6 +847,9 @@ def audit(project: Path, *, mode: str = "basic") -> dict[str, Any]:
         ui = parameter_ui(data)
         if ui.get("editable") is not True:
             disabled_parameters.append(disabled(parameter_id, "parameter is not explicitly ui.editable: true"))
+            continue
+        if constraint_range_issues.get(parameter_id):
+            disabled_parameters.append(disabled(parameter_id, "; ".join(constraint_range_issues[parameter_id])))
             continue
 
         preview = preview_metadata(parameter, data)
@@ -852,7 +921,7 @@ def audit(project: Path, *, mode: str = "basic") -> dict[str, Any]:
                     )
                     continue
                 checks.append({"check": f"backend-geometry:{parameter_id}", "status": "pass"})
-            elif effect == "adapter":
+            if effect == "adapter":
                 changed, changed_value, error = adapter_probe.changed(parameter, data)
                 if changed is False:
                     disabled_parameters.append(
@@ -869,7 +938,7 @@ def audit(project: Path, *, mode: str = "basic") -> dict[str, Any]:
                     disabled_parameters.append(disabled(parameter_id, f"could not verify adapter preview effect: {error}"))
                     continue
                 checks.append({"check": f"adapter-preview:{parameter_id}", "status": "pass"})
-            else:
+            elif validation.get("affects_geometry") is not True:
                 changed, changed_value, error = preview_probe.changed(parameter, data)
                 if changed is False:
                     disabled_parameters.append(

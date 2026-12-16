@@ -56,6 +56,7 @@ SCOPE_RE = re.compile(r"\b(selected|this|that|all|each|every|part|whole|global|s
 PRESERVE_RE = re.compile(r"\b(preserve|keep|do not|don't|without changing|leave|maintain)\b", re.IGNORECASE)
 VALIDATION_RE = re.compile(r"\b(validate|check|fit|clearance|collision|align|measure|verify|test)\b", re.IGNORECASE)
 REFERENCE_RE = re.compile(r"\b(edge|face|axis|ref|reference|from|to|against|with|hole|slot|mount|component|part)\b", re.IGNORECASE)
+PARAMETER_RELATION_RE = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_.-]*)\s*(<=|>=|<|>)\s*([A-Za-z_][A-Za-z0-9_.-]*)\s*$")
 HIGH_RISK_TERMS = {
     "axis",
     "axial",
@@ -450,6 +451,18 @@ def load_parameters_doc(project: Path) -> dict[str, Any]:
     return data
 
 
+def load_spec_doc(project: Path) -> dict[str, Any]:
+    yaml = load_yaml()
+    path = project / "spec" / "current.yaml"
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    if not isinstance(data, dict):
+        raise RuntimeError("spec/current.yaml must contain a YAML object")
+    return data
+
+
 def load_manifest_doc(project: Path) -> dict[str, Any]:
     path = project / "review" / "manifest.json"
     try:
@@ -490,6 +503,92 @@ def parameter_meta_number(data: Any, key: str) -> float | None:
     if isinstance(data, dict):
         return numeric(data.get(key))
     return None
+
+
+def simple_parameter_constraints(spec_doc: dict[str, Any]) -> list[dict[str, str]]:
+    constraints = spec_doc.get("constraints")
+    formal: Any = []
+    if isinstance(constraints, dict):
+        formal = constraints.get("formal", [])
+    elif isinstance(constraints, list):
+        formal = constraints
+    if not isinstance(formal, list):
+        return []
+
+    out: list[dict[str, str]] = []
+    for item in formal:
+        if not isinstance(item, dict):
+            continue
+        if item.get("type") not in {None, "parameter_constraint"}:
+            continue
+        relation = item.get("relation")
+        if not isinstance(relation, str):
+            continue
+        match = PARAMETER_RELATION_RE.match(relation)
+        if not match:
+            continue
+        left, operator, right = match.groups()
+        declared_params = item.get("params")
+        if isinstance(declared_params, list):
+            declared = {param for param in declared_params if isinstance(param, str)}
+            if declared and not {left, right}.issubset(declared):
+                continue
+        out.append({"left": left, "operator": operator, "right": right, "relation": relation.strip()})
+    return out
+
+
+def parameter_number(parameters: dict[str, Any], parameter_id: str, overrides: dict[str, Any] | None = None) -> float | None:
+    if overrides and parameter_id in overrides:
+        return numeric(overrides[parameter_id])
+    if parameter_id not in parameters:
+        return None
+    return numeric(parameter_value(parameters[parameter_id]))
+
+
+def relation_holds(left: float, operator: str, right: float) -> bool:
+    if operator == "<":
+        return left < right
+    if operator == "<=":
+        return left <= right
+    if operator == ">":
+        return left > right
+    if operator == ">=":
+        return left >= right
+    return True
+
+
+def validate_parameter_constraints(
+    parameters_doc: dict[str, Any],
+    spec_doc: dict[str, Any],
+    *,
+    overrides: dict[str, Any] | None = None,
+    only_parameter_ids: set[str] | None = None,
+) -> list[str]:
+    parameters = parameters_doc.get("parameters")
+    if not isinstance(parameters, dict):
+        return ["parameters.yaml must contain a 'parameters' mapping"]
+
+    errors: list[str] = []
+    touched = set(overrides or {})
+    if only_parameter_ids is not None:
+        touched.update(only_parameter_ids)
+
+    for constraint in simple_parameter_constraints(spec_doc):
+        left_id = constraint["left"]
+        right_id = constraint["right"]
+        if touched and left_id not in touched and right_id not in touched:
+            continue
+        left = parameter_number(parameters, left_id, overrides)
+        right = parameter_number(parameters, right_id, overrides)
+        if left is None or right is None:
+            continue
+        if not relation_holds(left, constraint["operator"], right):
+            errors.append(
+                "parameter constraint violation: "
+                f"{constraint['relation']} is false "
+                f"({left_id}={left}, {right_id}={right})"
+            )
+    return errors
 
 
 def value_type_label(value: Any) -> str:
@@ -541,6 +640,7 @@ def validate_patch_against_project(
     project = project.expanduser().resolve()
     parameters_doc = parameters_doc or load_parameters_doc(project)
     manifest = manifest or load_manifest_doc(project)
+    spec_doc = load_spec_doc(project)
 
     parameters = parameters_doc.get("parameters")
     if not isinstance(parameters, dict):
@@ -558,6 +658,7 @@ def validate_patch_against_project(
     if not isinstance(patches, list):
         return ["review/parameter_patch.json patches must be a list"]
 
+    overrides: dict[str, Any] = {}
     for index, patch in enumerate(patches):
         if not isinstance(patch, dict):
             errors.append(f"patch {index} must be an object")
@@ -579,6 +680,7 @@ def validate_patch_against_project(
         if "value" not in patch:
             errors.append(f"patch for {parameter_id} missing value")
             continue
+        overrides[parameter_id] = patch["value"]
 
         old_value = parameter_value(target)
         new_value = patch["value"]
@@ -597,4 +699,5 @@ def validate_patch_against_project(
             if patch.get("unit") != target.get("unit"):
                 errors.append(f"patch for {parameter_id} unit {patch.get('unit')!r} does not match {target.get('unit')!r}")
 
+    errors.extend(validate_parameter_constraints(parameters_doc, spec_doc, overrides=overrides))
     return errors
