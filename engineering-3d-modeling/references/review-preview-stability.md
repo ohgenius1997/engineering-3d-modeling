@@ -233,8 +233,14 @@ Adapter-backed controls must:
   tolerances, and non-editable model settings;
 - return standard review mesh shape;
 - keep saved parameter patches as review data until backend regeneration passes;
-- be verified by lightweight adapter shape checks and optional deeper parameter
-  reactivity checks.
+- be verified by lightweight adapter shape checks and parameter reactivity checks
+  for every exposed adapter-backed control;
+- for parameters that declare `validation.affects_geometry: true`, pass both
+  backend geometry perturbation and adapter preview perturbation so formula drift
+  cannot hide behind a working backend source or a merely present adapter file;
+- preserve simple spec parameter constraints across the exposed slider ranges, or
+  keep the unsafe parameter backend-only until the backend regeneration workflow
+  can validate the coupled values.
 
 Avoid assembly-wide `scale_axis` for projects with fixed reference components
 unless the manifest explicitly declares `preview.scope`, `preview.feature_refs`,
